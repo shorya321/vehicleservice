@@ -10,8 +10,11 @@ import {
   UserFormData,
   UserUpdate
 } from "@/lib/types/user"
-import { isValidPhone, toStoredPhone } from "@/lib/validation/phone"
+import { toStoredPhone } from "@/lib/validation/phone"
 import { revalidatePath } from "next/cache"
+import { trimUserInput, validateUserInput } from "../lib/validate-user-input"
+
+const EMAIL_TAKEN_ERROR = 'That email is already used by another account'
 
 export async function getUsers(filters: UserFilters = {}): Promise<PaginatedUsers> {
   const supabase = await createClient()
@@ -105,12 +108,15 @@ export async function getUser(id: string): Promise<User | null> {
   return user
 }
 
-export async function createUser(data: CreateUserData) {
+export async function createUser(input: CreateUserData) {
   const adminClient = createAdminClient()
 
-  if (data.phone && !isValidPhone(data.phone)) {
-    return { error: 'Enter a valid phone number, or leave it blank' }
+  // Validate before anything is written, so a refused create leaves no auth user.
+  const inputError = validateUserInput(input)
+  if (inputError) {
+    return { error: inputError }
   }
+  const data = trimUserInput(input)
 
   try {
     let password: string | undefined
@@ -183,7 +189,7 @@ export async function createUser(data: CreateUserData) {
           user_id: authData.user.id,
           business_name: data.business_profile.business_name,
           business_email: data.business_profile.business_email || data.email,
-          business_phone: data.business_profile.business_phone || data.phone,
+          business_phone: toStoredPhone(data.business_profile.business_phone || data.phone),
           business_address: data.business_profile.business_address || null,
           business_city: data.business_profile.business_city || null,
           business_country_code: data.business_profile.business_country_code || 'AE',
@@ -230,13 +236,15 @@ export async function createUser(data: CreateUserData) {
   }
 }
 
-export async function updateUser(id: string, data: UserFormData) {
+export async function updateUser(id: string, input: UserFormData) {
   const supabase = await createClient()
   const adminClient = createAdminClient()
 
-  if (data.phone && !isValidPhone(data.phone)) {
-    return { error: 'Enter a valid phone number, or leave it blank' }
+  const inputError = validateUserInput(input)
+  if (inputError) {
+    return { error: inputError }
   }
+  const data = trimUserInput(input)
 
   try {
     // Get current user data
@@ -250,6 +258,37 @@ export async function updateUser(id: string, data: UserFormData) {
       return { error: 'User not found' }
     }
 
+    // Change the login email first: if it is refused (e.g. already taken), nothing
+    // else has been written yet. Auth stores emails lowercased, so case alone is
+    // not a change.
+    const previousEmail = currentUser.email ?? ''
+    const emailChanged = previousEmail.toLowerCase() !== data.email.toLowerCase()
+    if (emailChanged) {
+      // Auth answers a duplicate email with a generic 500, so check profiles first.
+      // Escape LIKE wildcards: `_` is common in real addresses.
+      const emailPattern = data.email.toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)
+      const { data: sameEmail, error: lookupError } = await adminClient
+        .from('profiles')
+        .select('id')
+        .ilike('email', emailPattern)
+        .neq('id', id)
+        .limit(1)
+      if (lookupError) {
+        console.error('Email lookup error:', lookupError.message)
+        return { error: 'Failed to update email' }
+      }
+      if (sameEmail && sameEmail.length > 0) {
+        return { error: EMAIL_TAKEN_ERROR }
+      }
+
+      const { error: authError } = await adminClient.auth.admin.updateUserById(id, { email: data.email })
+      if (authError) {
+        const taken = authError.code === 'email_exists' || /already/i.test(authError.message)
+        if (!taken) console.error('Update user email error:', authError.message)
+        return { error: taken ? EMAIL_TAKEN_ERROR : 'Failed to update email' }
+      }
+    }
+
     // Update profile
     const { error } = await supabase
       .from('profiles')
@@ -258,11 +297,17 @@ export async function updateUser(id: string, data: UserFormData) {
         phone: toStoredPhone(data.phone),
         role: data.role,
         status: data.status,
+        ...(emailChanged ? { email: data.email } : {}),
         updated_at: new Date().toISOString()
       } as UserUpdate)
       .eq('id', id)
 
     if (error) {
+      // Keep the login and the profile on the same email.
+      if (emailChanged) {
+        const { error: revertError } = await adminClient.auth.admin.updateUserById(id, { email: previousEmail })
+        if (revertError) console.error('Failed to restore login email after profile error:', revertError.message)
+      }
       return { error: 'Failed to update user' }
     }
 
@@ -282,7 +327,7 @@ export async function updateUser(id: string, data: UserFormData) {
           .update({
             business_name: data.business_profile.business_name,
             business_email: data.business_profile.business_email || data.email,
-            business_phone: data.business_profile.business_phone || data.phone,
+            business_phone: toStoredPhone(data.business_profile.business_phone || data.phone),
             business_address: data.business_profile.business_address || null,
             business_city: data.business_profile.business_city || null,
             business_country_code: data.business_profile.business_country_code || 'AE',
@@ -303,7 +348,7 @@ export async function updateUser(id: string, data: UserFormData) {
             user_id: id,
             business_name: data.business_profile.business_name,
             business_email: data.business_profile.business_email || data.email,
-            business_phone: data.business_profile.business_phone || data.phone,
+            business_phone: toStoredPhone(data.business_profile.business_phone || data.phone),
             business_address: data.business_profile.business_address || null,
             business_city: data.business_profile.business_city || null,
             business_country_code: data.business_profile.business_country_code || 'AE',
@@ -324,24 +369,6 @@ export async function updateUser(id: string, data: UserFormData) {
     } else if (currentUser.role === 'vendor' && data.role !== 'vendor') {
       // User was a vendor but is changing to another role
       // Note: We don't delete vendor_applications as it serves as historical record
-    }
-
-    // Update email if changed
-    if (currentUser.email !== data.email) {
-      const { error: authError } = await adminClient.auth.admin.updateUserById(
-        id,
-        { email: data.email }
-      )
-
-      if (authError) {
-        return { error: 'Failed to update email' }
-      }
-
-      // Update email in profile
-      await supabase
-        .from('profiles')
-        .update({ email: data.email })
-        .eq('id', id)
     }
 
     revalidatePath('/admin/users')

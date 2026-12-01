@@ -21,6 +21,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { generateSecurePassword, validatePasswordStrength } from "@/lib/utils/password"
 import { Textarea } from "@/components/ui/textarea"
 import { countries } from "@/lib/constants/countries"
+import { isPhoneOptional, validateUserInput } from "../lib/validate-user-input"
 
 interface UserFormProps {
   user?: User | null
@@ -64,6 +65,7 @@ export function UserForm({ user, mode, businessProfile }: UserFormProps) {
       business_description: "",
     } : undefined,
   })
+  const phoneOptional = isPhoneOptional(formData.role)
 
   // Handle role change to add/remove business profile fields
   const handleRoleChange = (newRole: string) => {
@@ -133,6 +135,14 @@ export function UserForm({ user, mode, businessProfile }: UserFormProps) {
           setLoading(false)
           return
         }
+      }
+
+      // Same rules the server actions enforce.
+      const inputError = validateUserInput(formData)
+      if (inputError) {
+        setError(inputError)
+        setLoading(false)
+        return
       }
 
       if (mode === "create") {
@@ -243,7 +253,7 @@ export function UserForm({ user, mode, businessProfile }: UserFormProps) {
         <CardContent className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2">
             <div className="space-y-2">
-              <Label htmlFor="email">Email</Label>
+              <Label htmlFor="email">Email *</Label>
               <Input
                 id="email"
                 type="email"
@@ -257,7 +267,7 @@ export function UserForm({ user, mode, businessProfile }: UserFormProps) {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="full_name">Full Name</Label>
+              <Label htmlFor="full_name">Full Name *</Label>
               <Input
                 id="full_name"
                 value={formData.full_name}
@@ -270,10 +280,12 @@ export function UserForm({ user, mode, businessProfile }: UserFormProps) {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="phone">Phone</Label>
+              <Label htmlFor="phone">{phoneOptional ? "Phone" : "Phone *"}</Label>
               <Input
                 id="phone"
                 type="tel"
+                placeholder="+971 50 123 4567"
+                required={!phoneOptional}
                 value={formData.phone || ""}
                 onChange={(e) =>
                   setFormData({ ...formData, phone: e.target.value })
