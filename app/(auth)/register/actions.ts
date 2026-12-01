@@ -6,7 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin"
 import { sendWelcomeEmail } from "@/lib/email/services/auth-emails"
 import { sendNewUserNotificationEmail } from "@/lib/email/services/admin-emails"
 import { getAppUrl, getAdminEmail } from "@/lib/email/config"
-import { optionalPhoneSchema } from "@/lib/validation/phone"
+import { phoneSchema } from "@/lib/validation/phone"
 import { randomBytes } from "crypto"
 import { z } from "zod"
 
@@ -14,7 +14,7 @@ const registerSchema = z.object({
   full_name: z.string().min(1, "Name is required").max(101),
   email: z.string().email("Invalid email address"),
   password: z.string().min(8, "Password must be at least 8 characters"),
-  phone: optionalPhoneSchema,
+  phone: phoneSchema,
 })
 
 interface RegisterData {
@@ -131,7 +131,7 @@ export async function registerUser(input: RegisterData) {
       userId: authData.user.id,
       userName: data.full_name,
       userEmail: data.email,
-      userPhone: data.phone ?? 'Not provided',
+      userPhone: data.phone,
       registrationDate: new Date().toLocaleDateString('en-US', { timeZone: getBookingTimezone(), 
         year: 'numeric',
         month: 'long',

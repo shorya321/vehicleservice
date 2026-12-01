@@ -43,8 +43,8 @@ export function RegisterForm({ loading, onSubmitStart, onError }: RegisterFormPr
       onError("Please accept the Terms of Service and Privacy Policy")
       return
     }
-    if (phone.trim() && !isValidPhone(phone)) {
-      onError("Enter a valid phone number, or leave it blank")
+    if (!isValidPhone(phone)) {
+      onError("Enter a valid phone number")
       return
     }
 
@@ -122,20 +122,20 @@ export function RegisterForm({ loading, onSubmitStart, onError }: RegisterFormPr
       <CustomerField
         id="reg-phone"
         label="Phone"
-        optional
         icon={Phone}
         type="tel"
         inputMode="tel"
         autoComplete="tel"
         value={phone}
         onChange={(e) => setPhone(sanitizePhoneInput(e.target.value))}
+        required
         maxLength={20}
         disabled={loading}
         placeholder="+971 50 123 4567"
         aria-describedby="reg-phone-hint"
         hint={
           <p id="reg-phone-hint" className="cauth-hint">
-            The chauffeur calls this number on arrival. You can also add it at checkout.
+            The chauffeur calls this number on arrival.
           </p>
         }
       />
