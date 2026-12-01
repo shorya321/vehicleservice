@@ -1,9 +1,14 @@
 "use server"
 
+import { createClient as createIsolatedClient } from "@supabase/supabase-js"
 import { createClient } from "@/lib/supabase/server"
 import { revalidatePath } from "next/cache"
 import { optionalPhoneField, toStoredPhone } from "@/lib/validation/phone"
 import * as z from "zod"
+
+// Matches passwordFormSchema in account-form.tsx. Not exported: a "use server"
+// file may only export async functions.
+const MIN_PASSWORD_LENGTH = 6
 
 interface NotificationPreferences {
   email_booking_updates: boolean
@@ -150,32 +155,56 @@ export async function updatePassword(
   currentPassword: string,
   newPassword: string
 ): Promise<{ error?: string }> {
-  const supabase = await createClient()
-  
+  // The form validates too, but a server action can be called directly, so the
+  // form's rules (account-form.tsx passwordFormSchema) are enforced here as well.
+  if (typeof currentPassword !== "string" || currentPassword.length === 0) {
+    return { error: "Current password is required" }
+  }
+  if (typeof newPassword !== "string" || newPassword.length < MIN_PASSWORD_LENGTH) {
+    return { error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters` }
+  }
+
   try {
-    // First verify the current password by attempting to sign in
+    const supabase = await createClient()
+
     const { data: { user } } = await supabase.auth.getUser()
-    if (!user) {
+    if (!user?.email) {
       return { error: "Unauthorized" }
     }
 
-    // Update password
-    const { error } = await supabase.auth.updateUser({
-      password: newPassword
+    // Verify the CURRENT password before changing anything. Without this, anyone
+    // holding a logged-in session could change the password and lock the owner out.
+    // signInWithPassword is Supabase's only re-authentication primitive. It runs on
+    // a throwaway client so it cannot rotate or overwrite the caller's own session
+    // cookies (lib/supabase/server.ts writes cookies on sign-in).
+    const verifier = createIsolatedClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      { auth: { persistSession: false, autoRefreshToken: false } }
+    )
+    const { error: verifyError } = await verifier.auth.signInWithPassword({
+      email: user.email,
+      password: currentPassword,
     })
+    if (verifyError) {
+      // Never log the error object here: it can echo credential material.
+      console.error("updatePassword: current password verification failed", {
+        userId: user.id,
+      })
+      return { error: "Current password is incorrect" }
+    }
 
+    // Apply on the cookie-bound session client. updateUser takes no user id, so it
+    // can only ever change the caller's own password.
+    const { error } = await supabase.auth.updateUser({ password: newPassword })
     if (error) {
-      console.error('Password update error:', error)
-      // Check if it's because current password is wrong
-      if (error.message.includes('incorrect')) {
-        return { error: "Current password is incorrect" }
-      }
+      console.error("updatePassword: update failed", { userId: user.id, message: error.message })
       return { error: "Failed to update password" }
     }
 
     return {}
   } catch (error) {
-    console.error('Update password error:', error)
+    console.error("updatePassword: unexpected error", error instanceof Error ? error.message : error)
     return { error: "An unexpected error occurred" }
   }
 }
