@@ -3,7 +3,7 @@
 import { createClient as createIsolatedClient } from "@supabase/supabase-js"
 import { createClient } from "@/lib/supabase/server"
 import { revalidatePath } from "next/cache"
-import { optionalPhoneField, toStoredPhone } from "@/lib/validation/phone"
+import { phoneField, toStoredPhone } from "@/lib/validation/phone"
 import * as z from "zod"
 
 // Matches passwordFormSchema in account-form.tsx. Not exported: a "use server"
@@ -20,7 +20,7 @@ interface NotificationPreferences {
 const profileSchema = z.object({
   full_name: z.string().min(2),
   email: z.string().email(),
-  phone: optionalPhoneField,
+  phone: phoneField,
 })
 
 export async function updateProfile(
