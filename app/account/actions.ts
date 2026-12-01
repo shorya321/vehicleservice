@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { revalidatePath } from "next/cache"
 import { toStoredPhone } from "@/lib/validation/phone"
-import { passwordChangeSchema } from "./schemas"
+import { passwordChangeSchema, personalInfoSchema } from "./schemas"
 import type { PersonalInfoFormData, NotificationPreferencesFormData } from "./schemas"
 
 // ============================================================================
@@ -23,15 +23,23 @@ export async function updateProfile(
     return { error: "Unauthorized" }
   }
 
+  // Same schema as the form. Without it a bad phone reached toStoredPhone and
+  // was written as null, silently erasing the customer's number.
+  const parsed = personalInfoSchema.safeParse(data)
+  if (!parsed.success) {
+    return { error: parsed.error.errors[0]?.message ?? "Invalid profile details" }
+  }
+  const values = parsed.data
+
   const { error } = await supabase
     .from("profiles")
     .update({
-      full_name: data.full_name,
-      phone: toStoredPhone(data.phone),
-      date_of_birth: data.date_of_birth || null,
-      address_street: data.address_street || null,
-      address_city: data.address_city || null,
-      address_country: data.address_country || null,
+      full_name: values.full_name,
+      phone: toStoredPhone(values.phone),
+      date_of_birth: values.date_of_birth || null,
+      address_street: values.address_street || null,
+      address_city: values.address_city || null,
+      address_country: values.address_country || null,
       updated_at: new Date().toISOString(),
     })
     .eq("id", userId)
