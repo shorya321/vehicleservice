@@ -1,7 +1,6 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
-import { withoutSuspendedVendors } from '@/lib/vendor/suspension'
 import { Location } from '@/lib/types/location'
 
 export interface RouteWithDetails {
@@ -82,16 +81,13 @@ export async function getRoutesFromLocation(locationId: string): Promise<RouteWi
     console.error('Error fetching vehicles:', vehicleError)
   }
 
-  // Vehicles of suspended vendors are not offered to customers.
-  const offeredVehicles = await withoutSuspendedVendors(vehicleCounts)
-
   // Map routes with calculated min prices and vehicle counts
   return routes.map(route => {
     // Zone pricing will be used for actual price calculation
     const minPrice = 0
     
     // Count all available vehicles (aggregator model - all vehicles available for all routes)
-    const availableVehicles = offeredVehicles.length
+    const availableVehicles = vehicleCounts?.length || 0
 
     const { location_types, ...destination } = route.destination
     return {

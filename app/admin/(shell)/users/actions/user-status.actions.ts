@@ -1,13 +1,20 @@
 "use server"
 
 import { createClient } from "@/lib/supabase/server"
+import { requireAdminAction } from "@/lib/auth/admin-action"
 import { UserUpdate } from "@/lib/types/user"
 import { revalidatePath } from "next/cache"
 import { logUserActivity } from "./user-activity.actions"
 
+const USER_STATUSES = ['active', 'inactive', 'suspended'] as const
+
 export async function updateUserStatus(id: string, status: 'active' | 'inactive' | 'suspended') {
+  const auth = await requireAdminAction()
+  if ('error' in auth) return { error: auth.error }
+  if (!USER_STATUSES.includes(status)) return { error: 'Invalid status' }
+
   const supabase = await createClient()
-  
+
   try {
     const { error } = await supabase
       .from('profiles')

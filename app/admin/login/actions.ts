@@ -28,7 +28,7 @@ export async function adminLogin(email: string, password: string) {
   // Check if user has admin role
   const { data: profile, error: profileError } = await supabase
     .from('profiles')
-    .select('role')
+    .select('role, status')
     .eq('id', authData.user.id)
     .single()
 
@@ -45,6 +45,13 @@ export async function adminLogin(email: string, password: string) {
     console.error(`Access denied for user ${authData.user.id} with role: ${profile.role}`)
     await supabase.auth.signOut()
     return { error: "Access denied. Admin privileges required." }
+  }
+
+  // Same rule as the customer and vendor login: a deactivated or suspended
+  // account may not sign in, whatever its role.
+  if (profile.status !== 'active') {
+    await supabase.auth.signOut()
+    return { error: "Your account is inactive. Please contact support." }
   }
 
   console.log(`Admin login successful for ${email}`)

@@ -99,6 +99,18 @@ export async function proxy(request: NextRequest) {
     return withStagedCookies(NextResponse.rewrite(url))
   }
 
+  /**
+   * An admin deactivated or suspended this account (profiles.status). The login
+   * actions refuse such users, but a session opened before the change would keep
+   * working until it expired, so every gated request re-checks and ends it here.
+   * Local scope: it only clears this browser's cookies, which always succeeds;
+   * other devices are caught by this same check on their next request.
+   */
+  async function signOutInactive(loginPath: string): Promise<NextResponse> {
+    await supabase.auth.signOut({ scope: 'local' })
+    return redirectWith(new URL(loginPath, request.url))
+  }
+
   // Refresh session if expired
   let user = null
   try {
@@ -295,7 +307,7 @@ export async function proxy(request: NextRequest) {
     try {
       const { data: profile, error } = await supabase
         .from('profiles')
-        .select('role')
+        .select('role, status')
         .eq('id', user.id)
         .single()
 
@@ -306,6 +318,10 @@ export async function proxy(request: NextRequest) {
 
       if (!profile || profile.role !== 'admin') {
         return redirectWith(new URL('/unauthorized', request.url))
+      }
+
+      if (profile.status !== 'active') {
+        return await signOutInactive('/admin/login')
       }
     } catch (error) {
       console.error('Middleware profile fetch error:', error)
@@ -332,23 +348,32 @@ export async function proxy(request: NextRequest) {
       return redirectWith(redirectUrl)
     }
 
-    // Restrict /become-vendor to customers only.
     // Guarded on `user` because the branch above no longer guarantees one: an
     // unauthenticated action POST reaches here, and user.id would throw.
-    if (user && request.nextUrl.pathname.startsWith('/become-vendor')) {
+    // Self-authenticating action POSTs skip the status check: answering one with a
+    // redirect would leave its form spinning (see SELF_AUTHENTICATING_ACTION_PATHS).
+    const isBecomeVendor = request.nextUrl.pathname.startsWith('/become-vendor')
+    if (user && (isBecomeVendor || !isSelfAuthenticatingActionPost)) {
       try {
         const { data: profile } = await supabase
           .from('profiles')
-          .select('role')
+          .select('role, status')
           .eq('id', user.id)
           .single()
 
-        if (!profile || profile.role !== 'customer') {
+        if (profile && profile.status !== 'active' && !isSelfAuthenticatingActionPost) {
+          return await signOutInactive('/login')
+        }
+
+        // Restrict /become-vendor to customers only.
+        if (isBecomeVendor && (!profile || profile.role !== 'customer')) {
           return redirectWith(new URL('/unauthorized', request.url))
         }
       } catch (error) {
-        console.error('Middleware become-vendor role check error:', error)
-        return redirectWith(new URL('/unauthorized', request.url))
+        console.error('Middleware account profile check error:', error)
+        if (isBecomeVendor) {
+          return redirectWith(new URL('/unauthorized', request.url))
+        }
       }
     }
   }
@@ -365,7 +390,7 @@ export async function proxy(request: NextRequest) {
     try {
       const { data: profile, error } = await supabase
         .from('profiles')
-        .select('role')
+        .select('role, status')
         .eq('id', user.id)
         .single()
 
@@ -376,6 +401,10 @@ export async function proxy(request: NextRequest) {
 
       if (!profile || profile.role !== 'vendor') {
         return redirectWith(new URL('/unauthorized', request.url))
+      }
+
+      if (profile.status !== 'active') {
+        return await signOutInactive('/login')
       }
     } catch (error) {
       console.error('Middleware profile fetch error:', error)

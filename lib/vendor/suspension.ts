@@ -90,16 +90,3 @@ export async function getSuspendedVendorIds(vendorIds: string[]): Promise<Set<st
   }
   return new Set((data ?? []).map((row) => row.vendor_id))
 }
-
-/** Drops vehicles (or any row keyed by business_id) of suspended vendors. */
-export async function withoutSuspendedVendors<T extends { business_id: string | null }>(
-  rows: T[] | null | undefined,
-): Promise<T[]> {
-  const list = rows ?? []
-  if (list.length === 0) return []
-  const suspended = await getSuspendedVendorIds(
-    list.map((row) => row.business_id).filter((id): id is string => !!id),
-  )
-  if (suspended.size === 0) return list
-  return list.filter((row) => !row.business_id || !suspended.has(row.business_id))
-}

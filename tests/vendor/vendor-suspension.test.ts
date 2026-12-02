@@ -36,7 +36,6 @@ jest.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({ from: adm
 
 import {
   suspendBlockedMessage,
-  withoutSuspendedVendors,
   getActiveSuspension,
   isVendorSuspended,
   SUSPENDED_VENDOR_MESSAGE,
@@ -63,26 +62,6 @@ describe('suspendBlockedMessage', () => {
     const msg = suspendBlockedMessage('Falcon Rides', { pending: 1, accepted: 2, refs: [] })
     expect(msg).toContain('1 trip is waiting for them to accept')
     expect(msg).toContain('2 accepted trips are still upcoming')
-  })
-})
-
-describe('withoutSuspendedVendors', () => {
-  it('drops rows whose business_id belongs to a suspended vendor', async () => {
-    activeSuspensions.push({ vendor_id: 'v-bad' })
-    const rows = [
-      { id: 'a', business_id: 'v-ok' },
-      { id: 'b', business_id: 'v-bad' },
-    ]
-    expect(await withoutSuspendedVendors(rows)).toEqual([{ id: 'a', business_id: 'v-ok' }])
-  })
-
-  it('returns the same rows when nobody is suspended', async () => {
-    const rows = [{ id: 'a', business_id: 'v-ok' }]
-    expect(await withoutSuspendedVendors(rows)).toEqual(rows)
-  })
-
-  it('handles null input', async () => {
-    expect(await withoutSuspendedVendors(null)).toEqual([])
   })
 })
 
