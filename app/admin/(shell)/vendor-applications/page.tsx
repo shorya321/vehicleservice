@@ -34,7 +34,7 @@ export default async function VendorApplicationsPage({ searchParams }: PageProps
   ].filter(Boolean).length
 
   // Get statistics with error handling
-  let stats = { total: 0, pending: 0, approved: 0, rejected: 0 }
+  let stats = { total: 0, pending: 0, approved: 0, rejected: 0, suspended: 0 }
   let statsError = null
   
   try {
@@ -115,7 +115,7 @@ export default async function VendorApplicationsPage({ searchParams }: PageProps
                 <div className="flex items-baseline gap-2 mb-1">
                   <span className="text-2xl sm:text-3xl font-bold tracking-tight text-emerald-700 dark:text-emerald-400">{stats.approved}</span>
                 </div>
-                <p className="text-xs text-muted-foreground">Active vendors</p>
+                <p className="text-xs text-muted-foreground">{stats.suspended > 0 ? `Active vendors, ${stats.suspended} suspended` : 'Active vendors'}</p>
               </CardContent>
             </Card>
           </AnimatedCard>

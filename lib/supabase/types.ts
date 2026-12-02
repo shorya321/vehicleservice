@@ -3846,6 +3846,47 @@ export type Database = {
           },
         ]
       }
+      vendor_suspensions: {
+        Row: {
+          id: string
+          lift_note: string | null
+          lifted_at: string | null
+          lifted_by: string | null
+          reason: string
+          suspended_at: string
+          suspended_by: string | null
+          vendor_id: string
+        }
+        Insert: {
+          id?: string
+          lift_note?: string | null
+          lifted_at?: string | null
+          lifted_by?: string | null
+          reason: string
+          suspended_at?: string
+          suspended_by?: string | null
+          vendor_id: string
+        }
+        Update: {
+          id?: string
+          lift_note?: string | null
+          lifted_at?: string | null
+          lifted_by?: string | null
+          reason?: string
+          suspended_at?: string
+          suspended_by?: string | null
+          vendor_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "vendor_suspensions_vendor_id_fkey"
+            columns: ["vendor_id"]
+            isOneToOne: false
+            referencedRelation: "vendor_applications"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       wallet_monthly_statements: {
         Row: {
           business_account_id: string
@@ -4819,6 +4860,10 @@ export type Database = {
           total_refunded: number
         }[]
       }
+      reinstate_vendor: {
+        Args: { p_note?: string; p_vendor_id: string }
+        Returns: Json
+      }
       reject_vendor_application: {
         Args: {
           p_admin_notes?: string
@@ -4828,6 +4873,11 @@ export type Database = {
         }
         Returns: Json
       }
+      suspend_vendor: {
+        Args: { p_reason: string; p_vendor_id: string }
+        Returns: Json
+      }
+      is_vendor_suspended: { Args: { p_vendor_id: string }; Returns: boolean }
       search_locations: {
         Args: { result_limit?: number; search_query: string }
         Returns: {

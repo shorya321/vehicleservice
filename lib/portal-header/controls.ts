@@ -22,9 +22,14 @@ export function adminSiteStatus(maintenanceMode: boolean): PortalStatus {
  * Vendor chip: reflects the vendor application status. Returns null for an
  * unknown or missing status so the header never shows a made-up state.
  */
-export function vendorProfileStatus(status: string | null | undefined): PortalStatus | null {
+export function vendorProfileStatus(
+  status: string | null | undefined,
+  suspended = false
+): PortalStatus | null {
   switch (status) {
     case 'approved':
+      // Still approved, but an admin has paused new work (vendor_suspensions).
+      if (suspended) return { label: 'Account suspended', tone: 'danger', href: '/vendor/profile' }
       return { label: 'Profile active', tone: 'ok', href: '/vendor/profile' }
     case 'pending':
       return { label: 'Profile pending', tone: 'warn', href: '/vendor/profile' }

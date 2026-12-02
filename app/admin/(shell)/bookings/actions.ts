@@ -38,6 +38,7 @@ import { vendorAssignBlockedReason } from '@/lib/bookings/unpaid-expiry'
 import { customerPaymentBlockedReason, customerStatusBlockedReason, customerTripPaidBlockedReason } from '@/lib/bookings/admin-booking-rules'
 import { resolveCustomerDisplayName } from '@/lib/bookings/customer-display-name'
 import { syncGroupAfterCancellation } from '@/app/account/lib/cancellation'
+import { getSuspendedVendorIds, isVendorSuspended, SUSPENDED_VENDOR_ADMIN_MESSAGE } from '@/lib/vendor/suspension'
 import { googleMapsUrl } from '@/lib/maps/google-maps-link'
 
 export interface BookingFilters {
@@ -1525,8 +1526,12 @@ export async function getAvailableVendors(vehicleTypeId?: string) {
 
   if (!vendors?.length) return []
 
+  // Suspended vendors stay listed (so the admin sees why) but cannot be picked.
+  const suspendedIds = await getSuspendedVendorIds(vendors.map(v => v.id))
+  const withSuspension = vendors.map(v => ({ ...v, suspended: suspendedIds.has(v.id) }))
+
   if (!vehicleTypeId) {
-    return vendors.map(v => ({ ...v, hasMatchingVehicle: false }))
+    return withSuspension.map(v => ({ ...v, hasMatchingVehicle: false }))
   }
 
   let matchingBusinessIds = new Set<string>()
@@ -1543,7 +1548,7 @@ export async function getAvailableVendors(vehicleTypeId?: string) {
     console.error('Error fetching matching vehicles:', err)
   }
 
-  const annotated = vendors.map(v => ({
+  const annotated = withSuspension.map(v => ({
     ...v,
     hasMatchingVehicle: matchingBusinessIds.has(v.id),
   }))
@@ -1593,6 +1598,12 @@ export async function assignBookingToVendor(
     if (blocked) {
       throw new Error(blocked)
     }
+  }
+
+  // A suspended vendor takes no new work. The booking_assignments guard refuses it
+  // too; checking first avoids cancelling the current assignment for nothing.
+  if (await isVendorSuspended(vendorId)) {
+    throw new Error(SUSPENDED_VENDOR_ADMIN_MESSAGE)
   }
 
   // Create assignment (automatically cancels any existing active assignment)

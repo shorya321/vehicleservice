@@ -73,6 +73,11 @@ describe('vendorProfileStatus', () => {
   it('shows nothing for a missing or unknown status', () => {
     expect(vendorProfileStatus(undefined)).toBeNull()
     expect(vendorProfileStatus(null)).toBeNull()
+  })
+
+  it('shows a suspended approved vendor as suspended, not active', () => {
+    expect(vendorProfileStatus('approved', true)).toEqual({ label: 'Account suspended', tone: 'danger', href: '/vendor/profile' })
+    expect(vendorProfileStatus('pending', true)).toEqual({ label: 'Profile pending', tone: 'warn', href: '/vendor/profile' })
     expect(vendorProfileStatus('suspended')).toBeNull()
   })
 })

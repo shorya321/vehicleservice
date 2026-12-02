@@ -9,6 +9,7 @@ import { createClient } from '@/lib/supabase/server'
 import { getVendorFleetOptions } from '../actions'
 import { DirectBookingForm } from '../components/direct-booking-form'
 import { Breadcrumb } from '@/components/ui/breadcrumb'
+import { isVendorSuspended } from '@/lib/vendor/suspension'
 
 export const metadata: Metadata = {
   title: 'New Offline Booking - Vendor Portal',
@@ -27,6 +28,11 @@ export default async function NewDirectBookingPage() {
 
   if (!vendorApplication || vendorApplication.status !== 'approved') {
     redirect('/vendor/profile')
+  }
+
+  // New offline bookings are paused while suspended; the list page shows the banner.
+  if (await isVendorSuspended(vendorApplication.id)) {
+    redirect('/vendor/direct-bookings')
   }
 
   const fleet = await getVendorFleetOptions(vendorApplication.id)

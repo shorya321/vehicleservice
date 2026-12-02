@@ -20,6 +20,7 @@ import {
   Search,
 } from "lucide-react"
 import { useVendorData } from "@/lib/vendor/vendor-data-context"
+import { VendorSuspensionBanner } from "@/components/vendor/suspension-banner"
 import { VendorCommandPalette } from "@/components/vendor/vendor-command-palette"
 import { useCommandPalette } from "@/lib/hooks/use-command-palette"
 import { vendorProfileStatus } from "@/lib/portal-header/controls"
@@ -81,7 +82,7 @@ const VENDOR_PROFILE_LINKS: ProfileMenuLink[] = [
 ]
 
 export function VendorLayout({ children, logo }: VendorLayoutProps) {
-  const { user, vendorApplication } = useVendorData()
+  const { user, vendorApplication, suspension } = useVendorData()
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const { isOpen: commandOpen, setIsOpen: setCommandOpen } = useCommandPalette()
   const { rail, canRail, toggleRail } = useSidebarRail("vendor-sidebar-rail", 1024)
@@ -157,7 +158,7 @@ export function VendorLayout({ children, logo }: VendorLayoutProps) {
             </div>
 
             <div className="flex items-center gap-2.5">
-              <StatusChip status={vendorProfileStatus(vendorApplication?.status)} />
+              <StatusChip status={vendorProfileStatus(vendorApplication?.status, !!suspension)} />
               <AdminThemeToggle size="default" />
               <VendorNotificationBell />
               <ProfileMenu
@@ -178,6 +179,7 @@ export function VendorLayout({ children, logo }: VendorLayoutProps) {
           <div className="relative isolate flex min-h-0 flex-1 flex-col">
             <main className="flex-1 overflow-y-auto bg-background">
               <div className="w-full px-4 py-6 md:px-6 lg:px-8">
+                <VendorSuspensionBanner />
                 {children}
               </div>
             </main>

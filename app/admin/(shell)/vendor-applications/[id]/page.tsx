@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { VendorApplicationActions } from "./components/vendor-application-actions"
 import { EarlierDecisions, type EarlierDecisionEntry } from "./components/earlier-decisions"
+import { SuspensionSection } from "./components/suspension-section"
 import {
   Building2,
   Mail,
@@ -504,6 +505,11 @@ export default async function VendorApplicationReviewPage({ params }: PageProps)
               </div>
             </CardContent>
           </Card>
+
+          {/* Suspend / reinstate: approved vendors only */}
+          {status === 'approved' && (
+            <SuspensionSection vendorId={id} businessName={application.business_name} />
+          )}
 
           {/* Actions */}
           {status === 'pending' && (

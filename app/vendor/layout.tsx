@@ -13,6 +13,7 @@ import { VendorDataProvider } from '@/lib/vendor/vendor-data-context';
 import { getCurrentUserProfile } from '@/lib/auth/user-actions';
 import { createClient } from '@/lib/supabase/server';
 import { getPortalLogo } from '@/lib/site-settings/portal-logo';
+import { getActiveSuspension } from '@/lib/vendor/suspension';
 
 export const dynamic = 'force-dynamic'
 
@@ -24,16 +25,22 @@ export default async function VendorRootLayout({
   const [theme, logo] = await Promise.all([getAdminThemeSettings(), getPortalLogo()]);
 
   // Fetch vendor data at layout level so sidebar/header always have it
-  let vendorData: { user?: any; vendorApplication?: any } = {};
+  let vendorData: { user?: any; vendorApplication?: any; suspension?: { reason: string; suspended_at: string } | null } = {};
   try {
     const user = await getCurrentUserProfile();
     if (user) {
       const supabase = await createClient();
       const { data: vendorApplication } = await supabase
         .from('vendor_applications')
-        .select('business_name, status')
+        .select('id, business_name, status')
         .eq('user_id', user.id)
         .single();
+
+      // Every vendor page shows the suspension banner and hides accept actions.
+      const suspension =
+        vendorApplication?.status === 'approved'
+          ? await getActiveSuspension(vendorApplication.id)
+          : null;
 
       vendorData = {
         user: {
@@ -41,6 +48,9 @@ export default async function VendorRootLayout({
           profile: user.profile,
         },
         vendorApplication,
+        suspension: suspension
+          ? { reason: suspension.reason, suspended_at: suspension.suspended_at }
+          : null,
       };
     }
   } catch {

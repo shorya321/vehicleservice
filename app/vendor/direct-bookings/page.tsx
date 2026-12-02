@@ -25,6 +25,7 @@ import { DirectBookingsTable } from './components/direct-bookings-table'
 import { Breadcrumb } from '@/components/ui/breadcrumb'
 import { FilterToggle } from '@/components/admin/ui/filter-toggle'
 import { PagePagination } from '@/components/admin/ui/page-pagination'
+import { isVendorSuspended } from '@/lib/vendor/suspension'
 
 export const metadata: Metadata = {
   title: 'Offline Bookings - Vendor Portal',
@@ -67,6 +68,9 @@ export default async function VendorDirectBookingsPage({
     redirect('/vendor/profile')
   }
 
+  // Suspended vendors keep managing what they have; only new bookings are paused.
+  const canCreate = !(await isVendorSuspended(vendorApplication.id))
+
   const filters: DirectBookingFilters = {
     search: params.search,
     status: (params.status as DirectBookingStatus) || 'all',
@@ -107,12 +111,14 @@ export default async function VendorDirectBookingsPage({
             platform bookings
           </p>
         </div>
-        <Button asChild size="sm">
-          <Link href="/vendor/direct-bookings/new">
-            <Plus className="mr-2 h-4 w-4" />
-            New Offline Booking
-          </Link>
-        </Button>
+        {canCreate && (
+          <Button asChild size="sm">
+            <Link href="/vendor/direct-bookings/new">
+              <Plus className="mr-2 h-4 w-4" />
+              New Offline Booking
+            </Link>
+          </Button>
+        )}
       </div>
 
       <div className="grid gap-4 md:grid-cols-4">
@@ -182,7 +188,7 @@ export default async function VendorDirectBookingsPage({
                   ? 'Try adjusting your filters'
                   : 'Record your first offline booking to see it here'}
               </p>
-              {!hasFilters && (
+              {!hasFilters && canCreate && (
                 <div className="mt-6">
                   <Button asChild size="sm">
                     <Link href="/vendor/direct-bookings/new">

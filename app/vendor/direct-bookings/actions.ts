@@ -6,6 +6,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import { bookingWallClockToUtc, toBookingTz } from '@/lib/utils/timezone'
 import { getCurrentVendorContext, getCurrentVendorId } from '@/lib/vendor/get-vendor-id'
+import { isVendorSuspended } from '@/lib/vendor/suspension'
 import {
   BOOKING_STATUS_LABELS,
   OCCUPYING_BOOKING_STATUSES,
@@ -538,6 +539,11 @@ export async function createDirectBooking(
     if (!parsed.success) return { error: firstIssueMessage(parsed.error) }
 
     const { vendorId, userId } = await getCurrentVendorContext()
+
+    // New bookings are paused while suspended (the insert trigger refuses it too).
+    if (await isVendorSuspended(vendorId)) {
+      return { error: 'Your vendor account is suspended. New offline bookings are paused until it is reinstated.' }
+    }
 
     const ownershipError = await assertFleetOwnership(
       vendorId,

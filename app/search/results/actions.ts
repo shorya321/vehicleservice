@@ -1,6 +1,7 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
+import { withoutSuspendedVendors } from '@/lib/vendor/suspension'
 import { FREE_CANCELLATION_LINE } from '@/lib/bookings/cancellation-policy'
 
 export interface SearchResultVehicle {
@@ -352,7 +353,9 @@ export async function getSearchResults(params: {
   }
 
   // Map vehicles to search results
-  const searchVehicles: SearchResultVehicle[] = vehicles.map(vehicle => {
+  // Vehicles of suspended vendors are not offered to customers.
+  const offeredVehicles = await withoutSuspendedVendors(vehicles)
+  const searchVehicles: SearchResultVehicle[] = offeredVehicles.map(vehicle => {
     // Get vendor information directly from the vehicle
     const vendor = vehicle.vendor_applications
     
@@ -960,11 +963,12 @@ async function getLocationSearchResults(
   if (!routesError && routes && routes.length > 0) {
     // Get all available vehicles that meet passenger requirements
     // Now showing all vehicles from all vendors (aggregator model)
-    const { data: vehicles } = await supabase
+    const { data: allVehicles } = await supabase
       .from('vehicles')
       .select('id, business_id, seats')
       .eq('is_available', true)
       .gte('seats', passengers)
+    const vehicles = await withoutSuspendedVendors(allVehicles)
 
     // Map routes with pricing and availability
     const routeResults: RouteResult[] = routes.map(route => {
@@ -1062,11 +1066,12 @@ async function getRoutesForDestination(
 
   // Get all available vehicles that meet passenger requirements
   // Now showing all vehicles from all vendors (aggregator model)
-  const { data: vehicles } = await supabase
+  const { data: allVehicles } = await supabase
     .from('vehicles')
     .select('id, business_id, seats')
     .eq('is_available', true)
     .gte('seats', passengers)
+  const vehicles = await withoutSuspendedVendors(allVehicles)
 
   // Map routes with pricing and availability
   const routeResults: RouteResult[] = routes.map(route => {

@@ -11,9 +11,15 @@ export interface VendorData {
     }
   }
   vendorApplication?: {
+    id?: string
     business_name?: string
     status?: string
   }
+  /** Set while an admin has suspended this vendor (vendor_suspensions). */
+  suspension?: {
+    reason: string
+    suspended_at: string
+  } | null
 }
 
 const VendorDataContext = createContext<VendorData>({})

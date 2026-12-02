@@ -52,6 +52,8 @@ interface Vendor {
   business_phone: string | null
   business_city: string | null
   hasMatchingVehicle: boolean
+  /** Suspended vendors are listed but cannot be chosen. */
+  suspended?: boolean
 }
 
 export function AssignVendorModal({
@@ -209,11 +211,11 @@ export function AssignVendorModal({
                               Recommended: has matching vehicle
                             </div>
                             {matching.map((vendor) => (
-                              <SelectItem key={vendor.id} value={vendor.id}>
+                              <SelectItem key={vendor.id} value={vendor.id} disabled={vendor.suspended}>
                                 <div className="flex items-center gap-2">
                                   <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
                                   <div className="flex flex-col space-y-1">
-                                    <span className="font-medium">{vendor.business_name}</span>
+                                    <span className="font-medium">{vendor.business_name}{vendor.suspended && <span className="ml-2 text-xs font-normal text-destructive">Suspended</span>}</span>
                                     {vendor.business_city && (
                                       <span className="text-xs text-muted-foreground">
                                         {vendor.business_city}
@@ -234,9 +236,9 @@ export function AssignVendorModal({
                           </div>
                         )}
                         {others.map((vendor) => (
-                          <SelectItem key={vendor.id} value={vendor.id}>
+                          <SelectItem key={vendor.id} value={vendor.id} disabled={vendor.suspended}>
                             <div className="flex flex-col space-y-1">
-                              <span className="font-medium">{vendor.business_name}</span>
+                              <span className="font-medium">{vendor.business_name}{vendor.suspended && <span className="ml-2 text-xs font-normal text-destructive">Suspended</span>}</span>
                               {vendor.business_city && (
                                 <span className="text-xs text-muted-foreground">
                                   {vendor.business_city}

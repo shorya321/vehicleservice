@@ -52,6 +52,8 @@ interface VendorApplicationsTableClientProps {
     reviewed_at: string | null
     user: { id: string; email: string; full_name: string | null } | null
     reviewer: { id: string; email: string; full_name: string | null } | null
+    /** Approved but currently suspended (vendor_suspensions). */
+    suspended?: boolean
   }>
 }
 
@@ -187,9 +189,12 @@ export function VendorApplicationsTableClient({
                     </div>
                   </TableCell>
                   <TableCell>
-                    <Badge variant={statusConfig[application.status as keyof typeof statusConfig]?.variant}>
-                      {statusConfig[application.status as keyof typeof statusConfig]?.label}
-                    </Badge>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <Badge variant={statusConfig[application.status as keyof typeof statusConfig]?.variant}>
+                        {statusConfig[application.status as keyof typeof statusConfig]?.label}
+                      </Badge>
+                      {application.suspended && <Badge variant="destructive">Suspended</Badge>}
+                    </div>
                   </TableCell>
                   <TableCell>
                     <div className="text-sm">

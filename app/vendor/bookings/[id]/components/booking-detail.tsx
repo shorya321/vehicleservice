@@ -34,6 +34,7 @@ import { ChangeDurationModal } from '../../components/change-duration-modal'
 import { RejectAssignmentModal } from '../../components/reject-assignment-modal'
 import { AssignmentPanel } from './assignment-panel'
 import { ServiceRequirements } from './service-requirements'
+import { useVendorData } from '@/lib/vendor/vendor-data-context'
 
 interface BookingDetailProps {
   booking: VendorBookingDetail
@@ -71,6 +72,7 @@ function statusBadge(status: string) {
  */
 export function BookingDetail({ booking }: BookingDetailProps) {
   const router = useRouter()
+  const { suspension } = useVendorData()
   const [showAssign, setShowAssign] = useState(false)
   const [showReject, setShowReject] = useState(false)
   const [showDuration, setShowDuration] = useState(false)
@@ -464,10 +466,16 @@ export function BookingDetail({ booking }: BookingDetailProps) {
             <CardContent className="space-y-2">
               {isPending && (
                 <>
-                  <Button className="w-full" onClick={() => setShowAssign(true)}>
-                    <UserCheck className="mr-2 h-4 w-4" />
-                    Accept and Assign
-                  </Button>
+                  {suspension ? (
+                    <p className="text-sm text-destructive">
+                      Your account is suspended, so you cannot accept new bookings.
+                    </p>
+                  ) : (
+                    <Button className="w-full" onClick={() => setShowAssign(true)}>
+                      <UserCheck className="mr-2 h-4 w-4" />
+                      Accept and Assign
+                    </Button>
+                  )}
                   <Button
                     variant="outline"
                     className="w-full text-destructive"

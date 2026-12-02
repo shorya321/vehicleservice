@@ -46,6 +46,7 @@ import { AssignResourcesModal } from './assign-resources-modal'
 import { RejectAssignmentModal } from './reject-assignment-modal'
 import { ChangeDurationModal } from './change-duration-modal'
 import { tripEndFrom } from '@/lib/vendor/bookings/duration'
+import { useVendorData } from '@/lib/vendor/vendor-data-context'
 
 interface BookingsTableProps {
   bookings: VendorBooking[]
@@ -53,6 +54,7 @@ interface BookingsTableProps {
 
 export function BookingsTable({ bookings }: BookingsTableProps) {
   const router = useRouter()
+  const { suspension } = useVendorData()
   const [assignModalData, setAssignModalData] = useState<{
     assignmentId: string
     bookingNumber: string
@@ -338,6 +340,7 @@ export function BookingsTable({ bookings }: BookingsTableProps) {
                         
                         {assignment.status === 'pending' && (
                           <>
+                            {!suspension && (
                             <DropdownMenuItem
                               onClick={() => setAssignModalData({
                                 assignmentId: assignment.id,
@@ -347,6 +350,7 @@ export function BookingsTable({ bookings }: BookingsTableProps) {
                               <UserCheck className="mr-2 h-4 w-4" />
                               Accept & Assign
                             </DropdownMenuItem>
+                            )}
                             <DropdownMenuItem
                               className="text-destructive"
                               onClick={() => setRejectModalData({

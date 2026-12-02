@@ -4,13 +4,14 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { requireAdmin } from '@/lib/auth/actions'
 import { removeVehicleImages } from '@/lib/vehicles/server-storage'
 import { revalidatePath } from 'next/cache'
+import { getSuspendedVendorIds } from '@/lib/vendor/suspension'
 
 export async function getVendorApplicationsStats() {
   try {
     await requireAdmin()
     const supabase = createAdminClient()
     
-    let total = 0, pending = 0, approved = 0, rejected = 0
+    let total = 0, pending = 0, approved = 0, rejected = 0, suspended = 0
     
     // Get total count
     try {
@@ -75,11 +76,24 @@ export async function getVendorApplicationsStats() {
       console.error('Failed to fetch rejected count:', error)
     }
 
+    // Approved vendors currently suspended (still counted under approved).
+    try {
+      const { count, error } = await supabase
+        .from('vendor_suspensions')
+        .select('*', { count: 'exact', head: true })
+        .is('lifted_at', null)
+      if (error) throw error
+      suspended = count || 0
+    } catch (error) {
+      console.error('Failed to fetch suspended count:', error)
+    }
+
     return {
       total,
       pending,
       approved,
-      rejected
+      rejected,
+      suspended
     }
   } catch (error) {
     console.error('Error in getVendorApplicationsStats:', error)
@@ -88,7 +102,8 @@ export async function getVendorApplicationsStats() {
       total: 0,
       pending: 0,
       approved: 0,
-      rejected: 0
+      rejected: 0,
+      suspended: 0
     }
   }
 }
@@ -147,8 +162,14 @@ export async function getVendorApplications({
       throw error
     }
 
+    // Flag suspended vendors so the list can badge them.
+    const rows = data || []
+    const suspendedIds = await getSuspendedVendorIds(
+      rows.filter((row) => row.status === 'approved').map((row) => row.id)
+    )
+
     return {
-      data: data || [],
+      data: rows.map((row) => ({ ...row, suspended: suspendedIds.has(row.id) })),
       count: count || 0,
       error: null
     }

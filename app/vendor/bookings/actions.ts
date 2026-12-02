@@ -35,6 +35,7 @@ import {
 } from '@/lib/business/email/recipients'
 import { toBookingTz, getBookingTimezone } from '@/lib/utils/timezone'
 import { tripAssignmentLabel } from '@/lib/trips/display'
+import { isVendorSuspended, SUSPENDED_VENDOR_MESSAGE } from '@/lib/vendor/suspension'
 
 /**
  * Loads everything a business-booking notification needs, or null when the booking is
@@ -461,6 +462,12 @@ export async function acceptAndAssignResources(
 
   if (!assignment) {
     throw new Error('Assignment not found')
+  }
+
+  // A suspended vendor cannot accept new work. Re-assigning the driver or vehicle on
+  // a trip they already accepted stays allowed. The database guard refuses it too.
+  if (assignment.status === 'pending' && (await isVendorSuspended(vendorApp.id))) {
+    throw new Error(SUSPENDED_VENDOR_MESSAGE)
   }
 
   // Verify driver belongs to vendor
