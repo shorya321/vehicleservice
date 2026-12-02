@@ -67,8 +67,13 @@ export async function getLocations(filters: LocationFilters = {}): Promise<Pagin
   const from = (page - 1) * limit
   const to = from + limit - 1
   
+  // The plain list reads the first rows straight from idx_locations_name. A
+  // search must not: Postgres would walk that index and, for a term that
+  // matches nothing, visit every row. NULLS FIRST is an order the index cannot
+  // serve, so a search keeps its trigram plan. name is NOT NULL, so the rows
+  // come back in the same order either way.
   query = query
-    .order('name', { ascending: true })
+    .order('name', { ascending: true, nullsFirst: search ? true : undefined })
     .range(from, to)
 
   const { data: locations, error, count } = await query

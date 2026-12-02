@@ -78,8 +78,11 @@ export async function getLocationsWithZones(
     }
   }
 
+  // Same plan split as the All Locations list: the plain list uses
+  // idx_locations_name, a search keeps its trigram plan via NULLS FIRST (an
+  // order that index cannot serve). name is NOT NULL, so the order is unchanged.
   query = query
-    .order('name')
+    .order('name', { ascending: true, nullsFirst: filters.search ? true : undefined })
     .range(offset, offset + limit - 1)
 
   const { data, error, count } = await query
