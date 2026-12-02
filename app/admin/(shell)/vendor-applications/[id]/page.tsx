@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { VendorApplicationActions } from "./components/vendor-application-actions"
+import { EarlierDecisions, type EarlierDecisionEntry } from "./components/earlier-decisions"
 import {
   Building2,
   Mail,
@@ -76,6 +77,28 @@ export default async function VendorApplicationReviewPage({ params }: PageProps)
   }
 
   const documents = application.documents as VendorDocuments | null
+
+  // Decisions the applicant's resubmits cleared (archive_vendor_application_review).
+  const earlierDecisions = Array.isArray(application.review_history)
+    ? (application.review_history as EarlierDecisionEntry[])
+    : []
+  const reviewerIds = [
+    ...new Set(earlierDecisions.map((entry) => entry.reviewed_by).filter((v): v is string => Boolean(v))),
+  ]
+  const reviewerNames: Record<string, string> = {}
+  if (reviewerIds.length > 0) {
+    const { data: reviewers, error: reviewersError } = await supabase
+      .from('profiles')
+      .select('id, full_name, email')
+      .in('id', reviewerIds)
+    if (reviewersError) {
+      // Names are a nicety; the decisions still show without them.
+      console.error('Error fetching earlier reviewers:', reviewersError)
+    }
+    for (const reviewer of reviewers ?? []) {
+      reviewerNames[reviewer.id] = reviewer.full_name || reviewer.email || 'Admin'
+    }
+  }
   const bankingDetails = application.banking_details as VendorBankingDetails | null
 
   const statusConfig = {
@@ -417,6 +440,8 @@ export default async function VendorApplicationReviewPage({ params }: PageProps)
               </CardContent>
             </Card>
           )}
+
+          <EarlierDecisions entries={earlierDecisions} reviewerNames={reviewerNames} />
         </div>
 
           {/* Sidebar - 1 column */}
@@ -503,6 +528,7 @@ export default async function VendorApplicationReviewPage({ params }: PageProps)
                 <VendorApplicationActions
                   applicationId={id}
                   expectedUpdatedAt={application.updated_at}
+                  businessName={application.business_name}
                 />
               </CardContent>
             </Card>

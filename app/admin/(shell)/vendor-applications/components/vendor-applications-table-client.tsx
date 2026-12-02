@@ -153,7 +153,11 @@ export function VendorApplicationsTableClient({
                     />
                   </TableCell>
                   <TableCell className="font-medium">
-                    {application.business_name}
+                    {/* The review page holds Approve / Reject, so the name leads there too. */}
+                    <Link
+                      href={`/admin/vendor-applications/${application.id}`}
+                      className="hover:underline underline-offset-4"
+                    >{application.business_name}</Link>
                   </TableCell>
                   <TableCell>
                     <div className="text-sm">

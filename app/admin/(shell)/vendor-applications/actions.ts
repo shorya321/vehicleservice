@@ -225,22 +225,7 @@ export async function bulkDeleteVendorApplications(ids: string[]) {
   return { count: ids.length }
 }
 
-export async function bulkUpdateVendorApplicationStatus(ids: string[], status: string) {
-  await requireAdmin()
-  const supabase = createAdminClient()
-
-  const { error } = await supabase
-    .from('vendor_applications')
-    .update({
-      status,
-      reviewed_at: new Date().toISOString(),
-    })
-    .in('id', ids)
-
-  if (error) {
-    throw new Error(error.message)
-  }
-
-  revalidatePath('/admin/vendor-applications')
-  return { count: ids.length }
-}
+// No bulk approve or reject here on purpose. A decision must go through
+// approveVendorApplication / rejectVendorApplication in ./[id]/actions.ts,
+// which run the RPC (vendor role, reviewer, stale-edit check, reason) and send
+// the applicant's email. A raw status update skipped all of that.

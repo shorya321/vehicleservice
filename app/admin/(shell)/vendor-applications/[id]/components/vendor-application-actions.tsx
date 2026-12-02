@@ -16,21 +16,25 @@ import {
 import { toast } from "sonner"
 import { CheckCircle2, XCircle, Loader2 } from "lucide-react"
 import { approveVendorApplication, rejectVendorApplication } from "../actions"
+import { ApproveConfirmDialog } from "./approve-confirm-dialog"
 
 interface VendorApplicationActionsProps {
   applicationId: string
   /** The `updated_at` this page rendered. The RPC refuses to act on stale data. */
   expectedUpdatedAt: string
+  /** Named in the approve confirmation. */
+  businessName: string
 }
 
 /** The applicant edited the application after this page was rendered. */
 const isStaleReviewError = (message: string) => message.startsWith("This application was edited")
 
-export function VendorApplicationActions({ applicationId, expectedUpdatedAt }: VendorApplicationActionsProps) {
+export function VendorApplicationActions({ applicationId, expectedUpdatedAt, businessName }: VendorApplicationActionsProps) {
   const router = useRouter()
   const [isApproving, setIsApproving] = useState(false)
   const [isRejecting, setIsRejecting] = useState(false)
   const [showRejectDialog, setShowRejectDialog] = useState(false)
+  const [showApproveDialog, setShowApproveDialog] = useState(false)
   const [rejectionReason, setRejectionReason] = useState("")
   const [adminNotes, setAdminNotes] = useState("")
 
@@ -46,6 +50,7 @@ export function VendorApplicationActions({ applicationId, expectedUpdatedAt }: V
 
       if (result.error) {
         toast.error(result.error)
+        setShowApproveDialog(false)
         // Pull in the applicant's changes so the admin reviews current details.
         if (isStaleReviewError(result.error)) router.refresh()
         return
@@ -134,7 +139,7 @@ export function VendorApplicationActions({ applicationId, expectedUpdatedAt }: V
         <div className="flex gap-3">
           <Button
             className="flex-1"
-            onClick={handleApprove}
+            onClick={() => setShowApproveDialog(true)}
             disabled={isApproving || isRejecting}
           >
             {isApproving ? (
@@ -155,6 +160,14 @@ export function VendorApplicationActions({ applicationId, expectedUpdatedAt }: V
           </Button>
         </div>
       </div>
+
+      <ApproveConfirmDialog
+        open={showApproveDialog}
+        onOpenChange={setShowApproveDialog}
+        businessName={businessName}
+        isApproving={isApproving}
+        onConfirm={handleApprove}
+      />
 
       <Dialog open={showRejectDialog} onOpenChange={setShowRejectDialog}>
         <DialogContent>
