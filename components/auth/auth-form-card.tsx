@@ -88,7 +88,7 @@ export function AuthFormCard({ initialTab }: AuthFormCardProps) {
 
   return (
     <motion.div {...fadeEntrance(reduceMotion)}>
-      <CustomerAuthIntro screen={activeTab} />
+      <CustomerAuthIntro screen={activeTab} compact />
 
       <div
         role="tablist"
@@ -156,7 +156,7 @@ export function AuthFormCard({ initialTab }: AuthFormCardProps) {
         </p>
       </div>
 
-      <CustomerAuthTrust screen={activeTab} />
+      <CustomerAuthTrust screen={activeTab} compact />
     </motion.div>
   )
 }

@@ -6647,6 +6647,29 @@
   text-wrap: pretty;
 }
 
+/* Login and register: the left panel carries the pitch, so the form column
+   keeps a smaller title and drops the summary and trust line on desktop. */
+.cauth-title-accent {
+  font-style: italic;
+  color: var(--gold-text);
+}
+
+.cauth-title--compact {
+  margin-top: 0;
+  font-size: clamp(1.75rem, 3vw, 2.125rem);
+}
+
+@media (min-width: 1024px) {
+  .cauth-summary--mobile,
+  .cauth-trust--mobile {
+    display: none;
+  }
+
+  .cauth-summary--mobile + .cauth-pills {
+    margin-top: 32px;
+  }
+}
+
 /* Tabs wear the hero trip pills (.search-tab). */
 .cauth-pills {
   display: flex;

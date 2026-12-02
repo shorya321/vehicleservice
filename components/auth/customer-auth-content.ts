@@ -73,6 +73,8 @@ interface FormCopy {
   eyebrow: string
   eyebrowAccent?: string
   title: string
+  /** Last words of the title, set in gold italic like the panel headline. */
+  titleAccent?: string
   body: string
   /** Facts under the form card, shown with gold dots like the home hero. */
   trust: string[]
@@ -82,14 +84,16 @@ export const FORM_COPY: Record<CustomerAuthScreen, FormCopy> = {
   login: {
     eyebrow: "Infinia account",
     eyebrowAccent: "Dubai transfers",
-    title: "Welcome back.",
+    title: "Welcome",
+    titleAccent: "back.",
     body: "Sign in with the email you booked with. Your trips, invoices and saved details are waiting.",
-    trust: ["Trips and invoices", "Chauffeur details", "Cancel or rebook"],
+    trust: ["Trips and invoices", "Chauffeur details", "Rebook a past route"],
   },
   register: {
     eyebrow: "Infinia account",
     eyebrowAccent: "Free to open",
-    title: "Book faster next time.",
+    title: "Create your",
+    titleAccent: "account.",
     body: "You need an account to book. Save your details once and every transfer after this one is quicker.",
     trust: ["Free, no card needed", "Name and phone pre-fill at checkout", "Invoices in one place"],
   },
