@@ -30,7 +30,7 @@ import {
 } from "../actions"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
-import { verificationSummary } from "./verification-summary"
+import { passwordResetSummary, verificationSummary } from "./verification-summary"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -86,13 +86,18 @@ export function BulkActionsBar({
     try {
       if (action === 'activate') {
         const result = await bulkUpdateUserStatus(selectedUserIds, 'active')
-        if (!result.error) {
+        if (result.error) {
+          toast.error(result.error)
+        } else {
+          toast.success(`${selectedCount} user${selectedCount === 1 ? '' : 's'} activated`)
           onClearSelection()
           router.refresh()
         }
       } else if (action === 'export') {
         const result = await exportUsersToCSV(selectedUserIds)
-        if (result.data) {
+        if (result.error || !result.data) {
+          toast.error(result.error || 'Failed to export users')
+        } else {
           // Create blob and download
           const blob = new Blob([result.data], { type: 'text/csv' })
           const url = window.URL.createObjectURL(blob)
@@ -114,7 +119,10 @@ export function BulkActionsBar({
         }
       } else if (action === 'send-reset') {
         const result = await bulkSendPasswordReset(selectedUserIds)
-        if (!result.error) {
+        if (result.error) {
+          toast.error(result.error)
+        } else {
+          toast.success(passwordResetSummary(result.sent ?? 0, result.failed ?? 0))
           onClearSelection()
         }
       } else if (action === 'send-verification') {

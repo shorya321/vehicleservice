@@ -10,3 +10,10 @@ export function verificationSummary(sent: number, skipped: number, failed: numbe
   if (failed > 0) parts.push(`${failed} could not be sent, try again.`)
   return parts.join(' ')
 }
+
+/** Toast text after a bulk "Send Password Reset". */
+export function passwordResetSummary(sent: number, failed: number): string {
+  const parts = [`Password reset email sent to ${users(sent)}.`]
+  if (failed > 0) parts.push(`${failed} could not be sent, try again.`)
+  return parts.join(' ')
+}

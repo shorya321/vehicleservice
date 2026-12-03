@@ -8,22 +8,45 @@ import crypto from "crypto"
 import { sendVerificationEmail as sendVerificationEmailMessage } from "@/lib/email/services/auth-emails"
 import { getAppUrl } from "@/lib/email/config"
 import { isUuid, parseIdList } from "@/lib/admin/delete-guard"
+import { requireAdminAction } from "@/lib/auth/admin-action"
+import { deliverPasswordReset } from "../password-reset-delivery"
 
 const ALREADY_VERIFIED = 'User is already verified'
 const VERIFICATION_SEND_FAILED = 'Could not send the verification email. Please try again.'
 
-export async function sendPasswordResetEmail(email: string) {
-  const supabase = await createClient()
-  
-  try {
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/reset-password`,
-    })
+export async function sendPasswordResetEmail(
+  email: string
+): Promise<{ success?: true; error?: string }> {
+  const auth = await requireAdminAction()
+  if ('error' in auth) {
+    return { error: auth.error }
+  }
+  if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+$/.test(email)) {
+    return { error: 'Invalid email address' }
+  }
 
-    if (error) {
+  try {
+    const admin = createAdminClient()
+    const { data: user, error: userError } = await admin
+      .from('profiles')
+      .select('id, email, full_name')
+      .eq('email', email)
+      .maybeSingle()
+
+    if (userError) {
+      console.error('Password reset user lookup failed:', userError)
       return { error: 'Failed to send password reset email' }
     }
+    if (!user) {
+      return { error: 'User not found' }
+    }
 
+    const delivered = await deliverPasswordReset(admin, user)
+    if (delivered.error) {
+      return { error: delivered.error }
+    }
+
+    await logUserActivity(user.id, 'password_reset', { sent_by: auth.userId })
     return { success: true }
   } catch (error) {
     console.error('Send password reset error:', error)
@@ -136,7 +159,11 @@ export async function bulkDisable2FA(
 
 export async function bulkSendPasswordReset(
   userIds: string[]
-): Promise<{ error?: string }> {
+): Promise<{ error?: string; sent?: number; failed?: number }> {
+  const parsed = parseIdList(userIds, { singular: 'user', plural: 'users' })
+  if ('error' in parsed) {
+    return { error: parsed.error }
+  }
   const supabase = await createClient()
   
   try {
@@ -156,26 +183,25 @@ export async function bulkSendPasswordReset(
       return { error: 'Only admins can send password resets' }
     }
 
-    // Get user emails
-    const { data: users, error: fetchError } = await supabase
+    const admin = createAdminClient()
+    const { data: users, error: fetchError } = await admin
       .from('profiles')
-      .select('id, email')
-      .in('id', userIds)
+      .select('id, email, full_name')
+      .in('id', parsed.ids)
 
     if (fetchError || !users) {
       return { error: 'Failed to fetch user emails' }
     }
 
-    // Send password reset for each user
-    const errors: string[] = []
+    // One at a time: each user gets their own token and email.
+    let sent = 0
+    const failures: string[] = []
     for (const user of users) {
-      const { error } = await supabase.auth.resetPasswordForEmail(user.email, {
-        redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/reset-password`,
-      })
-      
-      if (error) {
-        errors.push(`Failed for ${user.email}: ${error.message}`)
+      const delivered = await deliverPasswordReset(admin, user)
+      if (delivered.error) {
+        failures.push(delivered.error)
       } else {
+        sent++
         await logUserActivity(
           user.id, 
           'password_reset_sent_bulk', 
@@ -184,11 +210,15 @@ export async function bulkSendPasswordReset(
       }
     }
 
-    if (errors.length > 0) {
-      return { error: errors.join(', ') }
+    if (failures.length > 0 && sent === 0) {
+      return {
+        error: `Could not send password reset emails (${failures.length} failed): ${failures[0]}`,
+        sent,
+        failed: failures.length,
+      }
     }
 
-    return {}
+    return { sent, failed: failures.length }
   } catch (error) {
     console.error('Bulk send password reset error:', error)
     return { error: 'Failed to send password resets' }

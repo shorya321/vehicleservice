@@ -82,12 +82,16 @@ export function UserTableWithBulk({ users, currentUserId, onExport }: UserTableP
     }
   }
 
+  const STATUS_TOAST = { active: 'User activated', inactive: 'User deactivated', suspended: 'User suspended' } as const
+
   const handleStatusChange = async (userId: string, newStatus: 'active' | 'inactive' | 'suspended') => {
     setLoadingStatus(userId)
     try {
       const result = await updateUserStatus(userId, newStatus)
       if (result.error) {
-        console.error("Failed to update status:", result.error)
+        toast.error(result.error)
+      } else {
+        toast.success(STATUS_TOAST[newStatus])
       }
       router.refresh()
     } finally {
@@ -98,7 +102,9 @@ export function UserTableWithBulk({ users, currentUserId, onExport }: UserTableP
   const handleSendPasswordReset = async (email: string) => {
     const result = await sendPasswordResetEmail(email)
     if (result.error) {
-      console.error("Failed to send password reset:", result.error)
+      toast.error(result.error)
+    } else {
+      toast.success(`Password reset email sent to ${email}`)
     }
   }
 
