@@ -3,6 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { z } from 'zod';
 import crypto from 'crypto';
 import { sendPasswordResetEmail } from '@/lib/email/services/auth-emails';
+import { findAuthUserByEmail } from '@/lib/auth/find-auth-user-by-email';
 
 const forgotPasswordSchema = z.object({
   email: z.string().email('Invalid email address'),
@@ -20,28 +21,27 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { email } = validation.data;
     const supabaseAdmin = createAdminClient();
 
     // Look up user by email to get their name
-    const { data: { users }, error: userError } = await supabaseAdmin.auth.admin.listUsers();
+    const { user, error: lookupError } = await findAuthUserByEmail(supabaseAdmin, validation.data.email);
+    if (lookupError) {
+      console.error('Forgot password user lookup failed:', lookupError);
+    }
 
     let userName = 'User';
-    let userId: string | null = null;
+    let email = '';
 
-    if (!userError && users) {
-      const user = users.find((u) => u.email === email);
-      if (user) {
-        userId = user.id;
-        const meta = user.user_metadata;
-        userName = meta?.first_name
-          ? `${meta.first_name}${meta.last_name ? ` ${meta.last_name}` : ''}`
-          : meta?.name || 'User';
-      }
+    if (user?.email) {
+      email = user.email;
+      const meta = user.user_metadata;
+      userName = meta?.first_name
+        ? `${meta.first_name}${meta.last_name ? ` ${meta.last_name}` : ''}`
+        : meta?.name || 'User';
     }
 
     // If user not found, return generic success (don't reveal if email exists)
-    if (!userId) {
+    if (!email) {
       return NextResponse.json(
         { message: 'If this email is registered, you will receive a password reset link.' },
         { status: 200 }

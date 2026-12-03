@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { z } from 'zod';
+import { findAuthUserByEmail } from '@/lib/auth/find-auth-user-by-email';
 
 const resetPasswordSchema = z.object({
   token: z.string().min(64, 'Invalid token format'),
@@ -54,16 +55,16 @@ export async function POST(request: NextRequest) {
     }
 
     // Find user by email
-    const { data: { users }, error: userError } = await supabaseAdmin.auth.admin.listUsers();
+    const { user, error: lookupError } = await findAuthUserByEmail(supabaseAdmin, resetToken.email);
 
-    if (userError || !users) {
+    if (lookupError) {
+      console.error('Reset password user lookup failed:', lookupError);
       return NextResponse.json(
         { error: 'Failed to verify user account.' },
         { status: 500 }
       );
     }
 
-    const user = users.find((u) => u.email === resetToken.email);
     if (!user) {
       return NextResponse.json(
         { error: 'User account not found.' },
