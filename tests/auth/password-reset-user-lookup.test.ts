@@ -55,6 +55,12 @@ function table(name: string) {
     update: (row: Record<string, unknown>) => ((op = 'update'), (payload = row), builder),
     eq: (col: string, v: unknown) => (filters.push((r) => r[col] === v), builder),
     is: (col: string, v: unknown) => (filters.push((r) => (r[col] ?? null) === v), builder),
+    // Postgres ILIKE with no unescaped wildcards: case-insensitive equality.
+    ilike: (col: string, pattern: string) => (
+      filters.push((r) => String(r[col]).toLowerCase() === pattern.replace(/\\([\\%_])/g, '$1').toLowerCase()),
+      builder
+    ),
+    limit: () => builder,
     single: one,
     maybeSingle: async () => {
       const { data, error } = run()
@@ -175,6 +181,22 @@ describe('POST /api/auth/forgot-password', () => {
     const reply = (await forgotPassword(request({ email: LATE_USER.email }))) as unknown as Reply
     expect(reply).toEqual({ body: { message: GENERIC }, status: 200 })
     expect(state.sent).toEqual([])
+  })
+
+  it('finds a user whose profile kept the email as it was typed at signup', async () => {
+    // /register and admin create store the typed email; Supabase stores the login in lower case.
+    state.profiles = state.profiles.map((p) => (p.id === LATE_USER.id ? { ...p, email: 'User55@Test.DEV' } : p))
+    await forgotPassword(request({ email: 'user55@test.dev' }))
+    expect(state.sent.map((m) => m.email)).toEqual([LATE_USER.email])
+  })
+
+  it('treats _ and % in an address as plain characters', async () => {
+    state.users = [...state.users, { id: 'u-under', email: 'a_b@test.dev', user_metadata: {} }]
+    state.profiles = [...state.profiles, { id: 'u-under', email: 'a_b@test.dev' }]
+    await forgotPassword(request({ email: 'axb@test.dev' }))
+    expect(state.sent).toEqual([])
+    await forgotPassword(request({ email: 'a_b@test.dev' }))
+    expect(state.sent.map((m) => m.email)).toEqual(['a_b@test.dev'])
   })
 
   it('does not trust a profile whose login email is different', async () => {
