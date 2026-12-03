@@ -5,6 +5,12 @@ import { revalidatePath } from "next/cache"
 import { logUserActivity } from "./user-activity.actions"
 import { createAdminClient } from "@/lib/supabase/admin"
 import crypto from "crypto"
+import { sendVerificationEmail as sendVerificationEmailMessage } from "@/lib/email/services/auth-emails"
+import { getAppUrl } from "@/lib/email/config"
+import { isUuid, parseIdList } from "@/lib/admin/delete-guard"
+
+const ALREADY_VERIFIED = 'User is already verified'
+const VERIFICATION_SEND_FAILED = 'Could not send the verification email. Please try again.'
 
 export async function sendPasswordResetEmail(email: string) {
   const supabase = await createClient()
@@ -192,6 +198,9 @@ export async function bulkSendPasswordReset(
 export async function sendVerificationEmail(
   userId: string
 ): Promise<{ error?: string }> {
+  if (!isUuid(userId)) {
+    return { error: 'Invalid user' }
+  }
   const supabase = await createClient()
   const adminSupabase = await createAdminClient()
   
@@ -224,7 +233,7 @@ export async function sendVerificationEmail(
     }
 
     if (user.email_verified) {
-      return { error: 'User is already verified' }
+      return { error: ALREADY_VERIFIED }
     }
 
     // Generate verification token
@@ -233,24 +242,53 @@ export async function sendVerificationEmail(
     expiresAt.setHours(expiresAt.getHours() + 24) // 24 hour expiry
 
     // Store token in database
-    const { error: tokenError } = await adminSupabase
+    const { data: storedToken, error: tokenError } = await adminSupabase
       .from('email_verification_tokens')
-      .upsert({
+      .insert({
         user_id: userId,
         token,
         expires_at: expiresAt.toISOString()
       })
+      .select('id')
+      .single()
 
-    if (tokenError) {
+    if (tokenError || !storedToken) {
       console.error('Token creation error:', tokenError)
       return { error: 'Failed to create verification token' }
     }
 
-    // TODO: Send actual email via email service
-    // For now, just log the verification link
-    const verificationUrl = `${process.env.NEXT_PUBLIC_APP_URL}/verify-email?token=${token}`
-    console.log('Verification email would be sent to:', user.email)
-    console.log('Verification URL:', verificationUrl)
+    // Same link shape as registration, so /verify-email handles both.
+    const sent = await sendVerificationEmailMessage({
+      email: user.email,
+      name: user.full_name || 'there',
+      verificationUrl: `${getAppUrl()}/verify-email?token=${token}`,
+    })
+
+    if (!sent.success) {
+      console.error('Verification email send failed:', sent.error)
+      // The link never reached the user; any earlier link stays valid.
+      const { error: cleanupError } = await adminSupabase
+        .from('email_verification_tokens')
+        .delete()
+        .eq('id', storedToken.id)
+      if (cleanupError) {
+        console.error('Unsent verification token cleanup failed:', cleanupError)
+      }
+      return { error: VERIFICATION_SEND_FAILED }
+    }
+
+    // Only the newest link works: expire the user's earlier unused links.
+    const { error: expireError } = await adminSupabase
+      .from('email_verification_tokens')
+      .update({ expires_at: new Date().toISOString() })
+      .eq('user_id', userId)
+      .is('used_at', null)
+      .neq('id', storedToken.id)
+
+    if (expireError) {
+      // Not fatal: the email went out, older links simply expire on their own.
+      console.error('Expiring earlier verification tokens failed:', expireError)
+    }
 
     // Log activity
     await logUserActivity(
@@ -273,7 +311,11 @@ export async function sendVerificationEmail(
 
 export async function bulkSendVerificationEmails(
   userIds: string[]
-): Promise<{ error?: string }> {
+): Promise<{ error?: string; sent?: number; skipped?: number; failed?: number }> {
+  const parsed = parseIdList(userIds, { singular: 'user', plural: 'users' })
+  if ('error' in parsed) {
+    return { error: parsed.error }
+  }
   const supabase = await createClient()
   
   try {
@@ -293,25 +335,34 @@ export async function bulkSendVerificationEmails(
       return { error: 'Only admins can send verification emails' }
     }
 
-    // Send verification email for each user
-    const errors: string[] = []
-    let successCount = 0
-    
-    for (const userId of userIds) {
+    // One at a time: each send stores, emails and expires its own links.
+    let sent = 0
+    let skipped = 0
+    const failures: string[] = []
+
+    for (const userId of parsed.ids) {
       const result = await sendVerificationEmail(userId)
-      if (result.error) {
-        errors.push(`Failed for user ${userId}: ${result.error}`)
+      if (!result.error) {
+        sent++
+      } else if (result.error === ALREADY_VERIFIED) {
+        skipped++
       } else {
-        successCount++
+        failures.push(result.error)
       }
     }
 
-    if (errors.length > 0 && successCount === 0) {
-      return { error: errors.join(', ') }
+    revalidatePath('/admin/users')
+
+    if (failures.length > 0 && sent === 0) {
+      return {
+        error: `Could not send verification emails (${failures.length} failed): ${failures[0]}`,
+        sent,
+        skipped,
+        failed: failures.length,
+      }
     }
 
-    revalidatePath('/admin/users')
-    return {}
+    return { sent, skipped, failed: failures.length }
   } catch (error) {
     console.error('Bulk send verification emails error:', error)
     return { error: 'Failed to send verification emails' }

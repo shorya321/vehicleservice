@@ -30,6 +30,7 @@ import {
 } from "../actions"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
+import { verificationSummary } from "./verification-summary"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -118,7 +119,10 @@ export function BulkActionsBar({
         }
       } else if (action === 'send-verification') {
         const result = await bulkSendVerificationEmails(selectedUserIds)
-        if (!result.error) {
+        if (result.error) {
+          toast.error(result.error)
+        } else {
+          toast.success(verificationSummary(result.sent ?? 0, result.skipped ?? 0, result.failed ?? 0))
           onClearSelection()
           router.refresh()
         }
