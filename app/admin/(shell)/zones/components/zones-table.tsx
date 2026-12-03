@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { MoreHorizontal, Pencil, Trash, MapPin, Check, X, Map } from 'lucide-react'
 import { Checkbox } from '@/components/ui/checkbox'
 import { BulkActionsBar } from './bulk-actions-bar'
+import { DeleteZoneWarning } from './delete-zone-warning'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
@@ -236,11 +237,7 @@ export function ZonesTable({ zones }: ZonesTableProps) {
             <AlertDialogTitle>Are you sure?</AlertDialogTitle>
             <AlertDialogDescription>
               This will permanently delete the zone &quot;{zoneToDelete?.name}&quot;.
-              {zoneToDelete?.location_count && zoneToDelete.location_count > 0 && (
-                <span className="block mt-2 font-semibold text-destructive">
-                  This zone has {zoneToDelete.location_count} location(s) assigned and cannot be deleted.
-                </span>
-              )}
+              <DeleteZoneWarning locationCount={zoneToDelete?.location_count} />
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
