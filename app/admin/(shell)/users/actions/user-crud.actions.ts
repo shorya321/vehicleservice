@@ -209,17 +209,18 @@ export async function createUser(input: CreateUserData) {
       }
     }
 
-    // Send password reset email if requested
+    // Send our own reset email (not Supabase's recovery link, which
+    // /reset-password does not accept). Using the link also confirms the email.
+    // The user exists either way, so a failed send is reported, not fatal.
+    let resetLinkSent: boolean | undefined
     if (data.password_option === 'reset_link') {
-      const supabase = await createClient()
-      const { error: resetError } = await supabase.auth.resetPasswordForEmail(data.email, {
-        redirectTo: `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3001'}/reset-password`,
+      // Loaded here, like generateSecurePassword above: only this path needs the mailer.
+      const { deliverPasswordReset } = await import("../password-reset-delivery")
+      const delivered = await deliverPasswordReset(adminClient, {
+        email: authData.user.email ?? data.email,
+        full_name: data.full_name,
       })
-      
-      if (resetError) {
-        console.error('Failed to send password reset email:', resetError)
-        // Don't fail the user creation, just log the error
-      }
+      resetLinkSent = !delivered.error
     }
 
     revalidatePath('/admin/users')
@@ -228,7 +229,8 @@ export async function createUser(input: CreateUserData) {
       success: true, 
       userId: authData.user.id,
       temporaryPassword: temporaryPassword,
-      passwordOption: data.password_option
+      passwordOption: data.password_option,
+      resetLinkSent
     }
   } catch (error) {
     console.error('Create user error:', error)

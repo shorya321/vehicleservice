@@ -194,6 +194,13 @@ export function UserForm({ user, mode, businessProfile }: UserFormProps) {
               </div> as any
             )
             // Don't auto-redirect when showing password
+          } else if (result.passwordOption === 'reset_link' && result.resetLinkSent === false) {
+            // The account exists; only the email failed. Retry from the list.
+            setError("User created, but the password reset email could not be sent. Use Send Password Reset in the users list.")
+            setTimeout(() => {
+              router.push("/admin/users")
+              router.refresh()
+            }, 4000)
           } else if (result.passwordOption === 'reset_link') {
             setSuccess("User created successfully! A password reset link has been sent to their email.")
             setTimeout(() => {
