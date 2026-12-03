@@ -1,6 +1,7 @@
 "use server"
 
 import { createClient } from "@/lib/supabase/server"
+import { createAdminClient } from "@/lib/supabase/admin"
 import { revalidatePath, updateTag } from "next/cache"
 import { uploadCategoryImage } from "./actions/upload"
 import { deleteAdminImageByUrl } from "@/lib/storage/admin-image"
@@ -257,6 +258,8 @@ export async function deleteCategory(id: string) {
     return { error: `Cannot delete category. ${count} vehicles are using this category.` }
   }
 
+  const imageUrls = await categoryImageUrls(supabase.from('vehicle_categories').select('image_url').eq('id', id))
+
   const { error } = await supabase
     .from('vehicle_categories')
     .delete()
@@ -266,6 +269,8 @@ export async function deleteCategory(id: string) {
     console.error('Error deleting category:', error)
     return { error: isForeignKeyViolation(error) ? CATEGORY_IN_USE_FALLBACK : error.message }
   }
+
+  await removeUnusedCategoryImages(imageUrls)
 
   revalidatePath('/admin/vehicle-categories')
   // The home fleet section is cached and grouped by category.
@@ -321,6 +326,10 @@ export async function bulkDeleteCategories(ids: string[]) {
     return { error: categoriesInUseMessage(blocked) }
   }
 
+  const imageUrls = await categoryImageUrls(
+    supabase.from('vehicle_categories').select('image_url').in('id', parsed.ids)
+  )
+
   const { error } = await supabase
     .from('vehicle_categories')
     .delete()
@@ -331,10 +340,46 @@ export async function bulkDeleteCategories(ids: string[]) {
     return { error: isForeignKeyViolation(error) ? CATEGORY_IN_USE_FALLBACK : error.message }
   }
 
+  await removeUnusedCategoryImages(imageUrls)
+
   revalidatePath('/admin/vehicle-categories')
   // The home fleet section is cached and grouped by category.
   updateTag(HOME_CATALOG_TAG)
   return { success: true }
+}
+
+/** The image links of the categories about to be deleted. A failed read only skips the cleanup. */
+async function categoryImageUrls(
+  query: PromiseLike<{ data: Array<{ image_url: string | null }> | null; error: unknown }>
+): Promise<string[]> {
+  const { data, error } = await query
+  if (error) {
+    console.error('Category image lookup failed, images kept:', error)
+    return []
+  }
+  return [...new Set((data ?? []).map((row) => row.image_url).filter((url): url is string => Boolean(url)))]
+}
+
+/**
+ * Best effort, after the delete committed: an image no remaining category
+ * points at is removed from storage. Checked with the admin client so RLS can
+ * never make an image in use look unused; a category the delete did not remove
+ * still points at its image, so its file is kept. Never throws.
+ */
+async function removeUnusedCategoryImages(urls: string[]): Promise<void> {
+  if (urls.length === 0) return
+  const admin = createAdminClient()
+  for (const url of urls) {
+    const { count, error } = await admin
+      .from('vehicle_categories')
+      .select('id', { count: 'exact', head: true })
+      .eq('image_url', url)
+    if (error) {
+      console.error('Category image check failed, image kept:', error)
+      continue
+    }
+    if (count === 0) await deleteAdminImageByUrl(url, 'vehicles')
+  }
 }
 
 export async function getCategoryUsageCount(id: string) {

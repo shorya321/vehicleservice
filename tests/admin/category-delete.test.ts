@@ -5,12 +5,16 @@
  * deletes blind, bulk ids are validated, blocked categories are named, raw
  * foreign-key text never reaches the toast, and the cached home fleet section
  * is refreshed after a delete.
+ *
+ * A deleted category's image is removed from storage, once nothing else uses
+ * it; until 2026-12-03 every delete left the file behind for good.
  */
 type Row = Record<string, string | null>
 
 const db: Record<string, Row[]> = {}
 const deleted: string[][] = []
 const tagsUpdated: string[] = []
+const removedImages: string[] = []
 let failTable: string | null = null
 let deleteError: { code?: string; message: string } | null = null
 let role = 'admin'
@@ -59,7 +63,12 @@ jest.mock('next/cache', () => ({
   },
 }))
 jest.mock('@/lib/home/catalog', () => ({ HOME_CATALOG_TAG: 'home-catalog' }))
-jest.mock('@/lib/storage/admin-image', () => ({ deleteAdminImageByUrl: async () => {} }))
+jest.mock('@/lib/storage/admin-image', () => ({
+  deleteAdminImageByUrl: async (url: string, bucket: string) => {
+    removedImages.push(`${bucket}:${url}`)
+  },
+}))
+jest.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({ from: (table: string) => query(table) }) }))
 jest.mock('@/app/admin/(shell)/vehicle-categories/actions/upload', () => ({ uploadCategoryImage: async () => ({}) }))
 jest.mock('@/lib/supabase/server', () => ({
   createClient: async () => ({
@@ -73,6 +82,8 @@ jest.mock('@/lib/supabase/server', () => ({
 
 import { bulkDeleteCategories, deleteCategory } from '@/app/admin/(shell)/vehicle-categories/actions'
 
+const img = (name: string) => `https://x.supabase.co/storage/v1/object/public/vehicles/categories/${name}.jpeg`
+
 const EMPTY = '11111111-1111-4111-8111-111111111111'
 const WITH_TYPES = '22222222-2222-4222-8222-222222222222'
 const WITH_VEHICLE = '33333333-3333-4333-8333-333333333333'
@@ -84,9 +95,10 @@ beforeEach(() => {
   deleteError = null
   deleted.length = 0
   tagsUpdated.length = 0
+  removedImages.length = 0
   db.vehicle_categories = [
-    { id: EMPTY, name: 'Business' },
-    { id: WITH_TYPES, name: 'Minibus' },
+    { id: EMPTY, name: 'Business', image_url: img('business') },
+    { id: WITH_TYPES, name: 'Minibus', image_url: null },
     { id: WITH_VEHICLE, name: 'Executive' },
     { id: WITH_VEHICLES_2, name: 'Vans' },
   ]
@@ -173,5 +185,53 @@ describe('bulkDeleteCategories', () => {
     role = 'customer'
     expect(await bulkDeleteCategories([EMPTY])).toEqual({ error: 'Only admins can delete vehicle categories' })
     expect(deleted).toEqual([])
+  })
+})
+
+describe('category images', () => {
+  it('removes a deleted category image from storage', async () => {
+    expect(await deleteCategory(EMPTY)).toEqual({ success: true })
+    expect(removedImages).toEqual([`vehicles:${img('business')}`])
+  })
+
+  it('keeps an image another category still uses', async () => {
+    db.vehicle_categories.push({ id: 'other', name: 'Business copy', image_url: img('business') })
+    await deleteCategory(EMPTY)
+    expect(removedImages).toEqual([])
+  })
+
+  it('removes nothing for a category without an image', async () => {
+    await deleteCategory(WITH_TYPES)
+    expect(removedImages).toEqual([])
+  })
+
+  it('removes nothing when vehicles block the delete', async () => {
+    db.vehicle_categories = db.vehicle_categories.map((c) => (c.id === WITH_VEHICLE ? { ...c, image_url: img('exec') } : c))
+    await deleteCategory(WITH_VEHICLE)
+    expect(removedImages).toEqual([])
+  })
+
+  it('removes nothing when the delete fails', async () => {
+    deleteError = { message: 'nope' }
+    await deleteCategory(EMPTY)
+    expect(removedImages).toEqual([])
+  })
+
+  it('keeps the image when the usage check cannot run, but still deletes', async () => {
+    failTable = 'vehicle_categories'
+    expect(await deleteCategory(EMPTY)).toEqual({ success: true })
+    expect(removedImages).toEqual([])
+  })
+
+  it('bulk delete removes each image once', async () => {
+    db.vehicle_categories = db.vehicle_categories.map((c) => (c.id === WITH_TYPES ? { ...c, image_url: img('business') } : c))
+    db.vehicle_categories.push({ id: '55555555-5555-4555-8555-555555555555', name: 'Luxury', image_url: img('luxury') })
+    expect(await bulkDeleteCategories([EMPTY, WITH_TYPES, '55555555-5555-4555-8555-555555555555'])).toEqual({ success: true })
+    expect(removedImages.sort()).toEqual([`vehicles:${img('business')}`, `vehicles:${img('luxury')}`])
+  })
+
+  it('bulk delete removes nothing when vehicles block it', async () => {
+    await bulkDeleteCategories([EMPTY, WITH_VEHICLE])
+    expect(removedImages).toEqual([])
   })
 })
