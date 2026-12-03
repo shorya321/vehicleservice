@@ -5,6 +5,16 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
 import { requireAdminAction } from '@/lib/auth/admin-action'
 import type { Database } from '@/lib/supabase/types'
+import {
+  ZONE_CHECK_FAILED,
+  ZONE_IN_USE_FALLBACK,
+  findZonesInUse,
+  isForeignKeyViolation,
+  parseZoneIds,
+  zoneUses,
+  zonesInUseMessage,
+  type ZoneUse,
+} from './zone-delete-guard'
 
 export interface Zone {
   id: string
@@ -274,26 +284,24 @@ export async function deleteZone(id: string) {
 
   const supabase = await createClient()
 
-  // Check if zone has locations assigned
-  const { data: locations } = await supabase
-    .from('locations')
-    .select('id')
-    .eq('zone_id', id)
-    .limit(1)
-
-  if (locations && locations.length > 0) {
+  // Deleting would cascade the zone's pricing and unzone its locations, and
+  // bookings refuse it outright, so any of the three blocks the delete. A check
+  // that cannot run blocks it too: never delete blind.
+  let uses: ZoneUse[]
+  try {
+    uses = await zoneUses(supabase, id)
+  } catch (error) {
+    console.error('Error checking zone before delete:', error)
+    return { error: ZONE_CHECK_FAILED }
+  }
+  if (uses.includes('locations')) {
     return { error: 'Cannot delete zone with assigned locations' }
   }
-
-  // Check if zone has pricing rules
-  const { data: pricing } = await supabase
-    .from('zone_pricing')
-    .select('id')
-    .or(`from_zone_id.eq.${id},to_zone_id.eq.${id}`)
-    .limit(1)
-
-  if (pricing && pricing.length > 0) {
+  if (uses.includes('pricing')) {
     return { error: 'Cannot delete zone with pricing rules' }
+  }
+  if (uses.includes('bookings')) {
+    return { error: 'Cannot delete zone with bookings' }
   }
 
   const { error } = await supabase
@@ -303,7 +311,7 @@ export async function deleteZone(id: string) {
 
   if (error) {
     console.error('Error deleting zone:', error)
-    return { error: error.message }
+    return { error: isForeignKeyViolation(error) ? ZONE_IN_USE_FALLBACK : error.message }
   }
 
   revalidatePath('/admin/zones')
@@ -462,19 +470,34 @@ export async function bulkDeleteZones(ids: string[]) {
   const denied = await adminDenial()
   if (denied) return { error: denied }
 
+  const parsed = parseZoneIds(ids)
+  if ('error' in parsed) return { error: parsed.error }
+
   const supabase = await createClient()
+
+  // All or nothing: the same checks as deleteZone, for every selected zone,
+  // before anything is deleted. Without them a bulk delete cascaded pricing and
+  // unzoned locations with a success toast.
+  try {
+    const blocked = await findZonesInUse(supabase, parsed.ids)
+    if (blocked.length > 0) return { error: zonesInUseMessage(blocked) }
+  } catch (error) {
+    console.error('Error checking zones before bulk delete:', error)
+    return { error: ZONE_CHECK_FAILED }
+  }
 
   const { error } = await supabase
     .from('zones')
     .delete()
-    .in('id', ids)
+    .in('id', parsed.ids)
 
   if (error) {
-    return { error: error.message }
+    console.error('Error bulk deleting zones:', error)
+    return { error: isForeignKeyViolation(error) ? ZONE_IN_USE_FALLBACK : error.message }
   }
 
   revalidatePath('/admin/zones')
-  return { success: true, count: ids.length }
+  return { success: true, count: parsed.ids.length }
 }
 
 export async function bulkToggleZoneStatus(ids: string[], is_active: boolean) {
