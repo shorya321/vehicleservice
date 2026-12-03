@@ -93,7 +93,8 @@ export function AddonsTable({ addons }: AddonsTableProps) {
     setIsDeleting(true)
 
     try {
-      await deleteAddon(deleteId)
+      const result = await deleteAddon(deleteId)
+      if ('error' in result) throw new Error(result.error)
       toast.success('Addon deleted successfully')
       router.refresh()
     } catch (error) {
@@ -258,7 +259,7 @@ export function AddonsTable({ addons }: AddonsTableProps) {
             <AlertDialogTitle>Delete Addon</AlertDialogTitle>
             <AlertDialogDescription>
               Are you sure you want to delete this addon? This action cannot be undone.
-              If this addon is used in any bookings, deletion will be prevented.
+              If this addon is used in any bookings or quotes, deletion will be prevented.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

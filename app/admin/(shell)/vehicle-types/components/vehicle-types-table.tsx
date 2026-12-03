@@ -82,7 +82,8 @@ export function VehicleTypesTable({ vehicleTypes }: VehicleTypesTableProps) {
     if (!deletingId) return
 
     try {
-      await deleteVehicleType(deletingId)
+      const result = await deleteVehicleType(deletingId)
+      if ('error' in result) throw new Error(result.error)
       toast.success("Vehicle type deleted successfully")
       router.refresh()
     } catch (error) {
@@ -233,7 +234,7 @@ export function VehicleTypesTable({ vehicleTypes }: VehicleTypesTableProps) {
             <AlertDialogTitle>Delete Vehicle Type</AlertDialogTitle>
             <AlertDialogDescription>
               Are you sure you want to delete this vehicle type? This action cannot be undone.
-              The type cannot be deleted if it&apos;s being used by any vehicles or route pricing.
+              The type cannot be deleted while vehicles, bookings or quotes use it. Its hourly packages are deleted with it.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

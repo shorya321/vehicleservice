@@ -3,6 +3,16 @@
 import { createClient } from '@/lib/supabase/server'
 import { requireAdmin } from '@/lib/auth/actions'
 import { revalidatePath } from 'next/cache'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { isForeignKeyViolation, isUuid, parseIdList } from '@/lib/admin/delete-guard'
+import {
+  ADDON_CHECK_FAILED,
+  ADDON_IN_USE_FALLBACK,
+  ADDON_NOUN,
+  addonUses,
+  bulkAddonBlockMessage,
+  singleAddonBlockMessage,
+} from './addon-delete-guard'
 
 export interface Addon {
   id: string
@@ -185,40 +195,31 @@ export async function updateAddon(id: string, data: AddonFormData) {
   revalidatePath(`/admin/addons/${id}/edit`)
 }
 
-export async function deleteAddon(id: string) {
+export async function deleteAddon(id: string): Promise<{ success: true } | { error: string }> {
   await requireAdmin()
+  if (!isUuid(id)) return { error: 'Invalid addon' }
+
+  try {
+    const message = singleAddonBlockMessage(await addonUses(createAdminClient(), id))
+    if (message) return { error: message }
+  } catch (err) {
+    console.error('Addon delete check failed:', err)
+    return { error: ADDON_CHECK_FAILED }
+  }
+
   const supabase = await createClient()
-
-  // Check if any business bookings are using this addon
-  const { count: businessCount } = await supabase
-    .from('business_booking_addons')
-    .select('*', { count: 'exact', head: true })
-    .eq('addon_id', id)
-
-  if (businessCount && businessCount > 0) {
-    throw new Error(`Cannot delete addon. ${businessCount} business bookings are using this addon.`)
-  }
-
-  // Check if any customer bookings are using this addon
-  const { count: customerCount } = await supabase
-    .from('booking_amenities')
-    .select('*', { count: 'exact', head: true })
-    .eq('addon_id', id)
-
-  if (customerCount && customerCount > 0) {
-    throw new Error(`Cannot delete addon. ${customerCount} customer bookings are using this addon.`)
-  }
-
   const { error } = await supabase
     .from('addons')
     .delete()
     .eq('id', id)
 
   if (error) {
-    throw new Error(error.message)
+    console.error('Addon delete failed:', error)
+    return { error: isForeignKeyViolation(error) ? ADDON_IN_USE_FALLBACK : 'Failed to delete addon' }
   }
 
   revalidatePath('/admin/addons')
+  return { success: true }
 }
 
 export async function toggleAddonStatus(id: string, isActive: boolean) {
@@ -277,21 +278,42 @@ export async function getAddonCategories() {
   return categories
 }
 
-export async function bulkDeleteAddons(ids: string[]) {
+export async function bulkDeleteAddons(
+  ids: string[]
+): Promise<{ success: true; count: number } | { error: string }> {
   await requireAdmin()
-  const supabase = await createClient()
+  const parsed = parseIdList(ids, ADDON_NOUN)
+  if ('error' in parsed) return parsed
+  const admin = createAdminClient()
 
-  const { error } = await supabase
+  try {
+    const { data: addons, error: readError } = await admin
+      .from('addons')
+      .select('id, name')
+      .in('id', parsed.ids)
+    if (readError) throw readError
+    // All or nothing: one blocked addon refuses the whole selection.
+    const message = await bulkAddonBlockMessage(admin, addons ?? [])
+    if (message) return { error: message }
+  } catch (err) {
+    console.error('Addon bulk delete check failed:', err)
+    return { error: ADDON_CHECK_FAILED }
+  }
+
+  const supabase = await createClient()
+  const { data: deleted, error } = await supabase
     .from('addons')
     .delete()
-    .in('id', ids)
+    .in('id', parsed.ids)
+    .select('id')
 
   if (error) {
-    throw new Error(error.message)
+    console.error('Addon bulk delete failed:', error)
+    return { error: isForeignKeyViolation(error) ? ADDON_IN_USE_FALLBACK : 'Failed to delete addons' }
   }
 
   revalidatePath('/admin/addons')
-  return { count: ids.length }
+  return { success: true, count: deleted?.length ?? 0 }
 }
 
 export async function bulkToggleAddonStatus(ids: string[], isActive: boolean) {

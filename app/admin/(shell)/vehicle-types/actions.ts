@@ -7,6 +7,16 @@ import { HOME_CATALOG_TAG } from '@/lib/home/catalog'
 import { VehicleType, VehicleTypeWithCategory } from '@/lib/types/vehicle'
 import { uploadVehicleTypeImage } from './actions/upload'
 import { deleteAdminImageByUrl } from '@/lib/storage/admin-image'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { isForeignKeyViolation, isUuid, parseIdList } from '@/lib/admin/delete-guard'
+import {
+  bulkTypeBlockMessage,
+  singleTypeBlockMessage,
+  TYPE_CHECK_FAILED,
+  TYPE_IN_USE_FALLBACK,
+  TYPE_NOUN,
+  typeUses,
+} from './type-delete-guard'
 
 export interface VehicleTypeFilters {
   search?: string
@@ -217,32 +227,55 @@ export async function updateVehicleType(id: string, data: VehicleTypeFormData) {
   revalidatePath(`/admin/vehicle-types/${id}/edit`)
 }
 
-export async function deleteVehicleType(id: string) {
+export async function deleteVehicleType(id: string): Promise<{ success: true } | { error: string }> {
   await requireAdmin()
-  const supabase = await createClient()
+  if (!isUuid(id)) return { error: 'Invalid vehicle type' }
+  const admin = createAdminClient()
 
-  // Check if any vehicles are using this type
-  const { count } = await supabase
-    .from('vehicles')
-    .select('*', { count: 'exact', head: true })
-    .eq('vehicle_type_id', id)
-
-  if (count && count > 0) {
-    throw new Error(`Cannot delete vehicle type. ${count} vehicles are using this type.`)
+  try {
+    const message = singleTypeBlockMessage(await typeUses(admin, id))
+    if (message) return { error: message }
+  } catch (err) {
+    console.error('Vehicle type delete check failed:', err)
+    return { error: TYPE_CHECK_FAILED }
   }
 
-  const { error } = await supabase
+  const supabase = await createClient()
+  const { data: deleted, error } = await supabase
     .from('vehicle_types')
     .delete()
     .eq('id', id)
+    .select('id, image_url')
 
   if (error) {
-    throw new Error(error.message)
+    console.error('Vehicle type delete failed:', error)
+    return { error: isForeignKeyViolation(error) ? TYPE_IN_USE_FALLBACK : 'Failed to delete vehicle type' }
   }
 
+  await removeUnusedTypeImages(admin, deleted ?? [])
   revalidatePath('/admin/vehicle-types')
   // The home fleet section caches vehicle types; a stale entry would point at a deleted image.
   updateTag(HOME_CATALOG_TAG)
+  return { success: true }
+}
+
+/** Best effort, after the rows are gone: an image no other type points at is removed from storage. */
+async function removeUnusedTypeImages(
+  admin: ReturnType<typeof createAdminClient>,
+  deleted: Array<{ image_url: string | null }>
+): Promise<void> {
+  const urls = [...new Set(deleted.map((row) => row.image_url).filter((url): url is string => Boolean(url)))]
+  for (const url of urls) {
+    const { count, error } = await admin
+      .from('vehicle_types')
+      .select('id', { count: 'exact', head: true })
+      .eq('image_url', url)
+    if (error) {
+      console.error('Vehicle type image check failed, image kept:', error)
+      continue
+    }
+    if (count === 0) await deleteAdminImageByUrl(url, 'vehicles')
+  }
 }
 
 export async function toggleVehicleTypeStatus(id: string, isActive: boolean) {
@@ -266,23 +299,45 @@ export async function toggleVehicleTypeStatus(id: string, isActive: boolean) {
   updateTag(HOME_CATALOG_TAG)
 }
 
-export async function bulkDeleteVehicleTypes(ids: string[]) {
+export async function bulkDeleteVehicleTypes(
+  ids: string[]
+): Promise<{ success: true; count: number } | { error: string }> {
   await requireAdmin()
-  const supabase = await createClient()
+  const parsed = parseIdList(ids, TYPE_NOUN)
+  if ('error' in parsed) return parsed
+  const admin = createAdminClient()
 
-  const { error } = await supabase
-    .from('vehicle_types')
-    .delete()
-    .in('id', ids)
-
-  if (error) {
-    throw new Error(error.message)
+  try {
+    const { data: types, error: readError } = await admin
+      .from('vehicle_types')
+      .select('id, name')
+      .in('id', parsed.ids)
+    if (readError) throw readError
+    // All or nothing: one blocked type refuses the whole selection.
+    const message = await bulkTypeBlockMessage(admin, types ?? [])
+    if (message) return { error: message }
+  } catch (err) {
+    console.error('Vehicle type bulk delete check failed:', err)
+    return { error: TYPE_CHECK_FAILED }
   }
 
+  const supabase = await createClient()
+  const { data: deleted, error } = await supabase
+    .from('vehicle_types')
+    .delete()
+    .in('id', parsed.ids)
+    .select('id, image_url')
+
+  if (error) {
+    console.error('Vehicle type bulk delete failed:', error)
+    return { error: isForeignKeyViolation(error) ? TYPE_IN_USE_FALLBACK : 'Failed to delete vehicle types' }
+  }
+
+  await removeUnusedTypeImages(admin, deleted ?? [])
   revalidatePath('/admin/vehicle-types')
   // The home fleet section caches vehicle types; a stale entry would point at a deleted image.
   updateTag(HOME_CATALOG_TAG)
-  return { count: ids.length }
+  return { success: true, count: deleted?.length ?? 0 }
 }
 
 export async function bulkToggleVehicleTypeStatus(ids: string[], isActive: boolean) {

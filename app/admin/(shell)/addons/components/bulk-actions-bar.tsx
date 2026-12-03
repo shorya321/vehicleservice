@@ -51,7 +51,7 @@ export function BulkActionsBar({ selectedCount, selectedIds, onClearSelection }:
       setConfirmAction({
         type: 'delete',
         title: 'Delete Addons',
-        description: `Are you sure you want to delete ${selectedCount} addon${selectedCount > 1 ? 's' : ''}? This action cannot be undone.`
+        description: `Are you sure you want to delete ${selectedCount} addon${selectedCount > 1 ? 's' : ''}? This action cannot be undone. If any of them is used in bookings or quotes, nothing is deleted.`
       })
       return
     }
@@ -84,7 +84,8 @@ export function BulkActionsBar({ selectedCount, selectedIds, onClearSelection }:
     setLoading(true)
     try {
       if (confirmAction.type === 'delete') {
-        await bulkDeleteAddons(selectedIds)
+        const result = await bulkDeleteAddons(selectedIds)
+        if ('error' in result) throw new Error(result.error)
         toast.success(`${selectedCount} addon${selectedCount > 1 ? 's' : ''} deleted`)
       } else if (confirmAction.type === 'deactivate') {
         await bulkToggleAddonStatus(selectedIds, false)

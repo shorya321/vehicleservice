@@ -51,7 +51,7 @@ export function BulkActionsBar({ selectedCount, selectedIds, onClearSelection }:
       setConfirmAction({
         type: 'delete',
         title: 'Delete Vehicle Types',
-        description: `Are you sure you want to delete ${selectedCount} vehicle type${selectedCount > 1 ? 's' : ''}? This action cannot be undone.`
+        description: `Are you sure you want to delete ${selectedCount} vehicle type${selectedCount > 1 ? 's' : ''}? This action cannot be undone. If any of them is used by vehicles, bookings or quotes, nothing is deleted.`
       })
       return
     }
@@ -84,7 +84,8 @@ export function BulkActionsBar({ selectedCount, selectedIds, onClearSelection }:
     setLoading(true)
     try {
       if (confirmAction.type === 'delete') {
-        await bulkDeleteVehicleTypes(selectedIds)
+        const result = await bulkDeleteVehicleTypes(selectedIds)
+        if ('error' in result) throw new Error(result.error)
         toast.success(`${selectedCount} vehicle type${selectedCount > 1 ? 's' : ''} deleted`)
       } else if (confirmAction.type === 'deactivate') {
         await bulkToggleVehicleTypeStatus(selectedIds, false)
