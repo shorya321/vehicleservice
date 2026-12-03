@@ -27,7 +27,6 @@ interface UsersPageProps {
     status?: string
     page?: string
     emailVerified?: string
-    twoFactorEnabled?: string
     hasSignedIn?: string
   }>
 }
@@ -47,9 +46,6 @@ export default async function UsersPage({ searchParams }: UsersPageProps) {
     ...(params.emailVerified && { 
       emailVerified: params.emailVerified === 'true'
     }),
-    ...(params.twoFactorEnabled && { 
-      twoFactorEnabled: params.twoFactorEnabled === 'true'
-    }),
     ...(params.hasSignedIn && { 
       hasSignedIn: params.hasSignedIn === 'true'
     })
@@ -61,7 +57,6 @@ export default async function UsersPage({ searchParams }: UsersPageProps) {
     params.role && params.role !== 'all',
     params.status && params.status !== 'all',
     params.emailVerified,
-    params.twoFactorEnabled,
     params.hasSignedIn,
   ].filter(Boolean).length
 

@@ -17,14 +17,12 @@ import {
   UserX,
   Trash2,
   FileDown,
-  Mail,
-  ShieldOff
+  Mail
 } from "lucide-react"
 import { 
   bulkUpdateUserStatus, 
   bulkDeleteUsers, 
   exportUsersToCSV,
-  bulkDisable2FA,
   bulkSendPasswordReset,
   bulkSendVerificationEmails
 } from "../actions"
@@ -62,7 +60,7 @@ export function BulkActionsBar({
   }>({ type: null, title: '', description: '' })
 
   const handleBulkAction = async (
-    action: 'activate' | 'suspend' | 'delete' | 'export' | 'disable-2fa' | 'send-reset' | 'send-verification'
+    action: 'activate' | 'suspend' | 'delete' | 'export' | 'send-reset' | 'send-verification'
   ) => {
     if (action === 'delete') {
       setConfirmAction({
@@ -110,12 +108,6 @@ export function BulkActionsBar({
           a.click()
           window.URL.revokeObjectURL(url)
           document.body.removeChild(a)
-        }
-      } else if (action === 'disable-2fa') {
-        const result = await bulkDisable2FA(selectedUserIds)
-        if (!result.error) {
-          onClearSelection()
-          router.refresh()
         }
       } else if (action === 'send-reset') {
         const result = await bulkSendPasswordReset(selectedUserIds)
@@ -243,13 +235,6 @@ export function BulkActionsBar({
               >
                 <Mail className="mr-2 h-4 w-4" />
                 Send Verification Email
-              </DropdownMenuItem>
-              <DropdownMenuItem 
-                onClick={() => handleBulkAction('disable-2fa')}
-                disabled={loading}
-              >
-                <ShieldOff className="mr-2 h-4 w-4" />
-                Disable 2FA
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem 

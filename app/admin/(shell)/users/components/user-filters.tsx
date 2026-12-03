@@ -16,7 +16,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { UserFilters, UserRole, UserStatus } from "@/lib/types/user"
-import { Filter, X, ChevronDown, Shield, Mail, Calendar, Search } from "lucide-react"
+import { Filter, X, ChevronDown, Mail, Calendar, Search } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
 import { Label } from "@/components/ui/label"
@@ -55,7 +55,6 @@ export function UserFiltersComponent({ filters, onFiltersChange }: UserFiltersPr
     }
   }, [debouncedSearch, filters, onFiltersChange])
   const [emailVerified, setEmailVerified] = useState<boolean | null>(null)
-  const [twoFactorEnabled, setTwoFactorEnabled] = useState<boolean | null>(null)
   const [hasSignedIn, setHasSignedIn] = useState<boolean | null>(null)
 
   const handleRoleChange = (role: string) => {
@@ -69,7 +68,6 @@ export function UserFiltersComponent({ filters, onFiltersChange }: UserFiltersPr
   const handleClearFilters = () => {
     setSearchValue("")
     setEmailVerified(null)
-    setTwoFactorEnabled(null)
     setHasSignedIn(null)
     onFiltersChange({ 
       page: 1, 
@@ -85,9 +83,6 @@ export function UserFiltersComponent({ filters, onFiltersChange }: UserFiltersPr
     if (emailVerified !== null) {
       newFilters.emailVerified = emailVerified
     }
-    if (twoFactorEnabled !== null) {
-      newFilters.twoFactorEnabled = twoFactorEnabled
-    }
     if (hasSignedIn !== null) {
       newFilters.hasSignedIn = hasSignedIn
     }
@@ -101,7 +96,6 @@ export function UserFiltersComponent({ filters, onFiltersChange }: UserFiltersPr
     filters.role && filters.role !== "all" ? filters.role : null,
     filters.status && filters.status !== "all" ? filters.status : null,
     (filters as any).emailVerified !== undefined,
-    (filters as any).twoFactorEnabled !== undefined,
     (filters as any).hasSignedIn !== undefined,
   ].filter(Boolean).length
 
@@ -200,30 +194,6 @@ export function UserFiltersComponent({ filters, onFiltersChange }: UserFiltersPr
 
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <Shield className="h-4 w-4 text-muted-foreground" />
-                    <Label htmlFor="2fa-enabled" className="text-sm">
-                      2FA Enabled
-                    </Label>
-                  </div>
-                  <Select
-                    value={twoFactorEnabled === null ? "all" : twoFactorEnabled ? "yes" : "no"}
-                    onValueChange={(value) => 
-                      setTwoFactorEnabled(value === "all" ? null : value === "yes")
-                    }
-                  >
-                    <SelectTrigger aria-label="Two-factor enabled" className="w-24 h-8">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">All</SelectItem>
-                      <SelectItem value="yes">Yes</SelectItem>
-                      <SelectItem value="no">No</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
                     <Calendar className="h-4 w-4 text-muted-foreground" />
                     <Label htmlFor="has-signed-in" className="text-sm">
                       Has Signed In
@@ -255,7 +225,6 @@ export function UserFiltersComponent({ filters, onFiltersChange }: UserFiltersPr
                   size="sm"
                   onClick={() => {
                     setEmailVerified(null)
-                    setTwoFactorEnabled(null)
                     setHasSignedIn(null)
                   }}
                 >

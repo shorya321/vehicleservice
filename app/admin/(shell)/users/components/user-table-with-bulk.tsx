@@ -31,8 +31,6 @@ import {
   UserCheck, 
   UserX,
   Mail,
-  ShieldCheck,
-  ShieldOff,
   FileDown,
   History,
   Upload
@@ -40,7 +38,7 @@ import {
 import Link from "next/link"
 import { DeleteUserDialog } from "./delete-user-dialog"
 import { BulkActionsBar } from "./bulk-actions-bar"
-import { updateUserStatus, sendPasswordResetEmail, toggleUser2FA, sendVerificationEmail } from "../actions"
+import { updateUserStatus, sendPasswordResetEmail, sendVerificationEmail } from "../actions"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
 import { EmptyState } from "@/components/ui/empty-state"
@@ -248,12 +246,6 @@ export function UserTableWithBulk({ users, currentUserId, onExport }: UserTableP
                             Unverified
                           </Badge>
                         )}
-                        {user.two_factor_enabled && (
-                          <Badge variant="outline" className="text-xs">
-                            <ShieldCheck className="mr-1 h-3 w-3" />
-                            2FA
-                          </Badge>
-                        )}
                       </div>
                     </TableCell>
                     <TableCell>
@@ -320,31 +312,6 @@ export function UserTableWithBulk({ users, currentUserId, onExport }: UserTableP
                             >
                               <Mail className="mr-2 h-4 w-4" />
                               Send Verification Email
-                            </DropdownMenuItem>
-                          )}
-                          {user.two_factor_enabled ? (
-                            <DropdownMenuItem
-                              onClick={async () => {
-                                const result = await toggleUser2FA(user.id, false)
-                                if (!result.error) {
-                                  router.refresh()
-                                }
-                              }}
-                            >
-                              <ShieldOff className="mr-2 h-4 w-4" />
-                              Disable 2FA
-                            </DropdownMenuItem>
-                          ) : (
-                            <DropdownMenuItem
-                              onClick={async () => {
-                                const result = await toggleUser2FA(user.id, true)
-                                if (!result.error) {
-                                  router.refresh()
-                                }
-                              }}
-                            >
-                              <ShieldCheck className="mr-2 h-4 w-4" />
-                              Enable 2FA
                             </DropdownMenuItem>
                           )}
                           <DropdownMenuSeparator />
