@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { deleteCategory } from "../../actions"
+import { CategoryTypesNotice } from "../../components/category-types-notice"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -22,9 +23,10 @@ interface DeleteButtonProps {
   categoryId: string
   categoryName: string
   usageCount: number
+  typeCount: number
 }
 
-export function DeleteButton({ categoryId, categoryName, usageCount }: DeleteButtonProps) {
+export function DeleteButton({ categoryId, categoryName, usageCount, typeCount }: DeleteButtonProps) {
   const router = useRouter()
   const [isDeleting, setIsDeleting] = useState(false)
 
@@ -68,6 +70,7 @@ export function DeleteButton({ categoryId, categoryName, usageCount }: DeleteBut
             ) : (
               <>
                 Are you sure you want to delete &quot;{categoryName}&quot;? This action cannot be undone.
+                <CategoryTypesNotice typeCount={typeCount} />
               </>
             )}
           </AlertDialogDescription>

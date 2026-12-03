@@ -2,7 +2,7 @@ import { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { CategoryForm } from '../../components/category-form'
-import { getCategory, deleteCategory, getCategoryUsageCount } from '../../actions'
+import { getCategory, deleteCategory, getCategoryUsageCount, getCategoryVehicleTypeCount } from '../../actions'
 import { ArrowLeft, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -44,7 +44,7 @@ export default async function EditCategoryPage({ params }: EditCategoryPageProps
     notFound()
   }
 
-  const usageCount = await getCategoryUsageCount(id)
+  const [usageCount, typeCount] = await Promise.all([getCategoryUsageCount(id), getCategoryVehicleTypeCount(id)])
 
   return (
       <div className="space-y-6">
@@ -72,6 +72,7 @@ export default async function EditCategoryPage({ params }: EditCategoryPageProps
             categoryId={id} 
             categoryName={category.name}
             usageCount={usageCount}
+            typeCount={typeCount}
           />
         </div>
 
@@ -100,6 +101,10 @@ export default async function EditCategoryPage({ params }: EditCategoryPageProps
                 <div>
                   <dt className="text-sm font-medium text-muted-foreground">Vehicles Using Category</dt>
                   <dd className="mt-1 text-2xl font-semibold">{usageCount}</dd>
+                </div>
+                <div>
+                  <dt className="text-sm font-medium text-muted-foreground">Vehicle Types in Category</dt>
+                  <dd className="mt-1 text-2xl font-semibold">{typeCount}</dd>
                 </div>
                 <div>
                   <dt className="text-sm font-medium text-muted-foreground">Category ID</dt>

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { toast } from "sonner"
 import { bulkDeleteCategories } from "../actions"
 import { Trash2 } from "lucide-react"
+import { CategoryTypesNotice } from "./category-types-notice"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -20,6 +21,7 @@ import {
 
 interface CategoryWithUsage extends VehicleCategory {
   usage_count?: number
+  type_count?: number
 }
 
 interface CategoryTableWithBulkProps {
@@ -70,6 +72,9 @@ export function CategoryTableWithBulk({ categories }: CategoryTableWithBulkProps
   }
 
   const selectedCount = selectedCategories.length
+  const selectedTypeCount = categories
+    .filter((category) => selectedCategories.includes(category.id))
+    .reduce((sum, category) => sum + (category.type_count ?? 0), 0)
   const hasSelection = selectedCount > 0
 
   return (
@@ -106,6 +111,7 @@ export function CategoryTableWithBulk({ categories }: CategoryTableWithBulkProps
             <AlertDialogDescription>
               Are you sure you want to delete {selectedCount} selected {selectedCount === 1 ? 'category' : 'categories'}? 
               This action cannot be undone.
+              <CategoryTypesNotice typeCount={selectedTypeCount} />
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

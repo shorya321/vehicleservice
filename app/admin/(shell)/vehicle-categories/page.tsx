@@ -7,7 +7,7 @@ import { AnimatedPage } from '@/components/layout/animated-page'
 import { Breadcrumb } from '@/components/ui/breadcrumb'
 import { CategoryTableWithBulk } from './components/category-table-with-bulk'
 import { ClientFilters } from './components/client-filters'
-import { getCategories, getCategoryUsageCount, CategoryFilters } from './actions'
+import { getCategories, getCategoryUsageCount, getCategoryVehicleTypeCount, CategoryFilters } from './actions'
 import {
   Card,
   CardContent,
@@ -55,8 +55,11 @@ export default async function VehicleCategoriesPage({ searchParams }: VehicleCat
   // Get usage count for each category
   const categoriesWithUsage = await Promise.all(
     categories.map(async (category) => {
-      const usage_count = await getCategoryUsageCount(category.id)
-      return { ...category, usage_count }
+      const [usage_count, type_count] = await Promise.all([
+        getCategoryUsageCount(category.id),
+        getCategoryVehicleTypeCount(category.id),
+      ])
+      return { ...category, usage_count, type_count }
     })
   )
 

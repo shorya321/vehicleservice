@@ -1,9 +1,18 @@
 "use server"
 
 import { createClient } from "@/lib/supabase/server"
-import { revalidatePath } from "next/cache"
+import { revalidatePath, updateTag } from "next/cache"
 import { uploadCategoryImage } from "./actions/upload"
 import { deleteAdminImageByUrl } from "@/lib/storage/admin-image"
+import { HOME_CATALOG_TAG } from "@/lib/home/catalog"
+import {
+  CATEGORY_CHECK_FAILED,
+  CATEGORY_IN_USE_FALLBACK,
+  categoriesInUseMessage,
+  countVehiclesByCategory,
+  isForeignKeyViolation,
+  parseCategoryIds,
+} from "./category-delete-guard"
 
 export interface CategoryFilters {
   search?: string
@@ -231,11 +240,18 @@ export async function deleteCategory(id: string) {
     return { error: 'Only admins can delete vehicle categories' }
   }
 
-  // Check if category is in use
-  const { count } = await supabase
+  // Vehicles block the delete. Vehicle types do not: the database keeps them
+  // and moves them to "No category" (vehicle_types.category_id ON DELETE SET
+  // NULL). A check that cannot run blocks it too: never delete blind.
+  const { count, error: checkError } = await supabase
     .from('vehicles')
     .select('*', { count: 'exact', head: true })
     .eq('category_id', id)
+
+  if (checkError) {
+    console.error('Error checking category before delete:', checkError)
+    return { error: CATEGORY_CHECK_FAILED }
+  }
 
   if (count && count > 0) {
     return { error: `Cannot delete category. ${count} vehicles are using this category.` }
@@ -248,10 +264,12 @@ export async function deleteCategory(id: string) {
 
   if (error) {
     console.error('Error deleting category:', error)
-    return { error: error.message }
+    return { error: isForeignKeyViolation(error) ? CATEGORY_IN_USE_FALLBACK : error.message }
   }
 
   revalidatePath('/admin/vehicle-categories')
+  // The home fleet section is cached and grouped by category.
+  updateTag(HOME_CATALOG_TAG)
   return { success: true }
 }
 
@@ -274,28 +292,48 @@ export async function bulkDeleteCategories(ids: string[]) {
     return { error: 'Only admins can delete vehicle categories' }
   }
 
-  // Check if any categories are in use
-  const { data: vehiclesUsingCategories } = await supabase
+  const parsed = parseCategoryIds(ids)
+  if ('error' in parsed) return { error: parsed.error }
+
+  // All or nothing: any selected category that vehicles use blocks the whole
+  // delete, named in the message. Vehicle types do not block: the database
+  // keeps them under "No category".
+  const { data: vehiclesUsingCategories, error: checkError } = await supabase
     .from('vehicles')
     .select('category_id')
-    .in('category_id', ids)
+    .in('category_id', parsed.ids)
 
-  if (vehiclesUsingCategories && vehiclesUsingCategories.length > 0) {
-    const usedCategories = [...new Set(vehiclesUsingCategories.map(v => v.category_id))]
-    return { error: `Cannot delete categories. Some categories are being used by vehicles.` }
+  if (checkError) {
+    console.error('Error checking categories before bulk delete:', checkError)
+    return { error: CATEGORY_CHECK_FAILED }
+  }
+
+  const vehicleCounts = countVehiclesByCategory(vehiclesUsingCategories ?? [])
+  if (vehicleCounts.size > 0) {
+    const { data: rows } = await supabase
+      .from('vehicle_categories')
+      .select('id, name')
+      .in('id', [...vehicleCounts.keys()])
+    const names = new Map((rows ?? []).map((row) => [row.id, row.name]))
+    const blocked = parsed.ids
+      .filter((id) => vehicleCounts.has(id))
+      .map((id) => ({ name: names.get(id) ?? 'Unnamed category', vehicles: vehicleCounts.get(id) ?? 0 }))
+    return { error: categoriesInUseMessage(blocked) }
   }
 
   const { error } = await supabase
     .from('vehicle_categories')
     .delete()
-    .in('id', ids)
+    .in('id', parsed.ids)
 
   if (error) {
     console.error('Error bulk deleting categories:', error)
-    return { error: error.message }
+    return { error: isForeignKeyViolation(error) ? CATEGORY_IN_USE_FALLBACK : error.message }
   }
 
   revalidatePath('/admin/vehicle-categories')
+  // The home fleet section is cached and grouped by category.
+  updateTag(HOME_CATALOG_TAG)
   return { success: true }
 }
 
@@ -309,6 +347,23 @@ export async function getCategoryUsageCount(id: string) {
 
   if (error) {
     console.error('Error getting category usage count:', error)
+    return 0
+  }
+
+  return count || 0
+}
+
+/** How many vehicle types sit in the category. They survive a delete as "No category". */
+export async function getCategoryVehicleTypeCount(id: string): Promise<number> {
+  const supabase = await createClient()
+
+  const { count, error } = await supabase
+    .from('vehicle_types')
+    .select('id', { count: 'exact', head: true })
+    .eq('category_id', id)
+
+  if (error) {
+    console.error('Error getting category vehicle type count:', error)
     return 0
   }
 

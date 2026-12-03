@@ -34,6 +34,7 @@ import Link from "next/link"
 import Image from "next/image"
 import { toast } from "sonner"
 import { deleteCategory } from "../actions"
+import { CategoryTypesNotice } from "./category-types-notice"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -47,6 +48,7 @@ import {
 
 interface CategoryWithUsage extends VehicleCategory {
   usage_count?: number
+  type_count?: number
 }
 
 interface CategoryTableProps {
@@ -62,7 +64,7 @@ export function CategoryTable({
   onSelectAll,
   onSelectCategory,
 }: CategoryTableProps) {
-  const [deleteCategoryId, setDeleteCategoryId] = useState<{ id: string; name: string } | null>(null)
+  const [deleteCategoryId, setDeleteCategoryId] = useState<{ id: string; name: string; typeCount: number } | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
 
   const allSelected =
@@ -200,7 +202,7 @@ export function CategoryTable({
                     <DropdownMenuItem
                       className="text-destructive focus:text-destructive"
                       disabled={(category.usage_count || 0) > 0}
-                      onClick={() => setDeleteCategoryId({ id: category.id, name: category.name })}
+                      onClick={() => setDeleteCategoryId({ id: category.id, name: category.name, typeCount: category.type_count ?? 0 })}
                     >
                       <Trash2 className="mr-2 h-4 w-4" />
                       Delete
@@ -220,6 +222,7 @@ export function CategoryTable({
           <AlertDialogTitle>Delete Category</AlertDialogTitle>
           <AlertDialogDescription>
             Are you sure you want to delete &quot;{deleteCategoryId?.name}&quot;? This action cannot be undone.
+            <CategoryTypesNotice typeCount={deleteCategoryId?.typeCount} />
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
