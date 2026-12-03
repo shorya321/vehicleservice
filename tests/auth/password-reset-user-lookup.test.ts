@@ -9,7 +9,7 @@
  * first 50. The user at position 55 must be able to reset.
  */
 
-type AuthUser = { id: string; email: string; user_metadata: Record<string, string> }
+type AuthUser = { id: string; email: string; user_metadata: Record<string, string>; email_confirmed_at?: string | null }
 type TokenRow = { id: string; email: string; token: string; domain: string; expires_at: string; used_at: string | null; business_account_id: string | null }
 
 const state = {
@@ -110,7 +110,12 @@ function request(body: unknown) {
 }
 
 const GENERIC = 'If this email is registered, you will receive a password reset link.'
-const LATE_USER = { id: 'user-55', email: 'user55@test.dev', user_metadata: { first_name: 'Late', last_name: 'User' } }
+const LATE_USER: AuthUser = {
+  id: 'user-55',
+  email: 'user55@test.dev',
+  user_metadata: { first_name: 'Late', last_name: 'User' },
+  email_confirmed_at: '2026-01-01T00:00:00Z',
+}
 const NEW_PASSWORD = 'BrandNewPass!1'
 
 function token(overrides: Partial<TokenRow> = {}): TokenRow {
@@ -130,7 +135,7 @@ function token(overrides: Partial<TokenRow> = {}): TokenRow {
 
 beforeEach(() => {
   state.users = Array.from({ length: 60 }, (_, i) =>
-    i === 54 ? LATE_USER : { id: `user-${i + 1}`, email: `user${i + 1}@test.dev`, user_metadata: {} }
+    i === 54 ? { ...LATE_USER } : { id: `user-${i + 1}`, email: `user${i + 1}@test.dev`, user_metadata: {} }
   )
   state.profiles = state.users.map((u) => ({ id: u.id, email: u.email }))
   state.tokens = []
@@ -214,5 +219,25 @@ describe('POST /api/auth/reset-password', () => {
     expect(r1.status).toBe(400)
     expect(r2.status).toBe(400)
     expect(state.passwordUpdates).toEqual([])
+  })
+})
+
+describe('reset-password and email confirmation', () => {
+  // The reset link was emailed to this address, so using it proves the user
+  // owns it, the same proof as our /verify-email link. Before, a user who never
+  // clicked the welcome link set a new password and still got "Email not
+  // confirmed" at login.
+  it('confirms the email of a user who never confirmed it', async () => {
+    state.users = state.users.map((u) => (u.id === LATE_USER.id ? { ...u, email_confirmed_at: null } : u))
+    const row = token()
+    const reply = (await resetPassword(request({ token: row.token, password: NEW_PASSWORD }))) as unknown as Reply
+    expect(reply.status).toBe(200)
+    expect(state.passwordUpdates).toEqual([{ id: LATE_USER.id, attrs: { password: NEW_PASSWORD, email_confirm: true } }])
+  })
+
+  it('changes only the password of a user already confirmed', async () => {
+    const row = token()
+    await resetPassword(request({ token: row.token, password: NEW_PASSWORD }))
+    expect(state.passwordUpdates).toEqual([{ id: LATE_USER.id, attrs: { password: NEW_PASSWORD } }])
   })
 })

@@ -72,10 +72,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Update password
+    // Update password. The link was emailed to this address, so using it
+    // proves the user owns it, as our /verify-email link does: confirm an
+    // unconfirmed email too, or the new password still meets "Email not
+    // confirmed" at login. The on_auth_user_email_confirmed trigger then marks
+    // the profile verified. Confirmed users get only the password change.
     const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(
       user.id,
-      { password }
+      user.email_confirmed_at ? { password } : { password, email_confirm: true }
     );
 
     if (updateError) {
