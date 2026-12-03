@@ -2,6 +2,7 @@
 
 import { createServerActionClient } from "@/lib/supabase/server-actions"
 import { redirect } from "next/navigation"
+import { EMAIL_NOT_CONFIRMED_MESSAGE } from "./login-messages"
 
 export async function userLogin(email: string, password: string) {
   const supabase = await createServerActionClient()
@@ -12,6 +13,10 @@ export async function userLogin(email: string, password: string) {
   })
 
   if (authError) {
+    // A used reset link also confirms the email, so point there too.
+    if (authError.code === 'email_not_confirmed') {
+      return { error: EMAIL_NOT_CONFIRMED_MESSAGE }
+    }
     return { error: authError.message }
   }
 
