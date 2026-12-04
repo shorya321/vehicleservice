@@ -427,7 +427,17 @@ export class AvailabilityService {
   }
 
   /**
-   * Create a schedule entry when a booking is accepted
+   * Set an assignment's holds: exactly one for `vehicleId` and one for `driverId`, over
+   * `startTime`..`endTime`. Used by Accept and by Change Assignment, which re-runs it.
+   *
+   * A plain INSERT broke the re-run. Both rows go in one statement against
+   * UNIQUE (booking_assignment_id, resource_type, resource_id), so keeping either resource
+   * failed the whole insert (old window kept, a swapped-in resource never held) and
+   * swapping both left the old two rows holding resources the trip no longer uses.
+   *
+   * So the two holds are upserted, then any other hold of this assignment is released.
+   * In that order a failure is safe: a failed upsert changes nothing and returns false;
+   * a failed release keeps the new holds and only over-blocks the swapped-out resource.
    */
   static async createSchedule(
     assignmentId: string,
@@ -439,7 +449,6 @@ export class AvailabilityService {
   ): Promise<boolean> {
     const adminClient = createAdminClient()
 
-    // Create schedules for both vehicle and driver
     const schedules = [
       {
         vendor_id: vendorId,
@@ -463,14 +472,62 @@ export class AvailabilityService {
 
     const { error } = await adminClient
       .from('resource_schedules')
-      .insert(schedules)
+      .upsert(
+        schedules.map((schedule) => ({ ...schedule, updated_at: new Date().toISOString() })),
+        { onConflict: 'booking_assignment_id,resource_type,resource_id' }
+      )
 
     if (error) {
       console.error('Error creating schedules:', error)
       return false
     }
 
+    await AvailabilityService.releaseOtherHolds(assignmentId, vehicleId, driverId)
+
     return true
+  }
+
+  /**
+   * Remove this assignment's holds on anything other than `vehicleId` and `driverId`:
+   * the driver or vehicle Change Assignment swapped out. Never throws; a failure only
+   * leaves the old resource blocked for this trip, so it is logged, not surfaced.
+   */
+  private static async releaseOtherHolds(
+    assignmentId: string,
+    vehicleId: string,
+    driverId: string
+  ): Promise<void> {
+    const adminClient = createAdminClient()
+
+    const { data: holds, error: readError } = await adminClient
+      .from('resource_schedules')
+      .select('id, resource_type, resource_id')
+      .eq('booking_assignment_id', assignmentId)
+
+    if (readError) {
+      console.error('Could not read holds to release:', { assignmentId, error: readError })
+      return
+    }
+
+    const staleIds = (holds ?? [])
+      .filter((hold) =>
+        hold.resource_type === 'vehicle' ? hold.resource_id !== vehicleId : hold.resource_id !== driverId
+      )
+      .map((hold) => hold.id)
+
+    if (staleIds.length === 0) {
+      return
+    }
+
+    const { error: deleteError } = await adminClient
+      .from('resource_schedules')
+      .delete()
+      .eq('booking_assignment_id', assignmentId)
+      .in('id', staleIds)
+
+    if (deleteError) {
+      console.error('Could not release swapped-out holds:', { assignmentId, staleIds, error: deleteError })
+    }
   }
 
   /**
