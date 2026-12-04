@@ -578,6 +578,26 @@ export async function markResourceUnavailable(
     throw new Error('Cannot mark a resource unavailable for a past date')
   }
 
+  // The id arrives from the client, so it must be one of this vendor's own, of the
+  // stated type. Without this a vendor could block a competitor's driver or vehicle:
+  // the owner cannot see the row (RLS), yet the direct-booking trigger matches blocks
+  // by resource id alone and refuses the owner's bookings. The RLS policy on
+  // resource_unavailability enforces the same rule; this gives a clear message.
+  const ownership =
+    resourceType === 'vehicle'
+      ? supabase.from('vehicles').select('id').eq('id', resourceId).eq('business_id', vendorApp.id)
+      : supabase.from('vendor_drivers').select('id').eq('id', resourceId).eq('vendor_id', vendorApp.id)
+  const { data: ownedResource, error: ownershipError } = await ownership.maybeSingle()
+
+  if (ownershipError) {
+    console.error('Error verifying resource ownership:', ownershipError)
+    throw new Error('Could not verify this resource. Please try again.')
+  }
+
+  if (!ownedResource) {
+    throw new Error(`This ${resourceType} is not in your fleet`)
+  }
+
   // All three occupancy sources, not two. `AvailabilityService.findConflicts`
   // reads only `resource_schedules` and `resource_unavailability`, so it cannot
   // see `vendor_direct_bookings`: a vendor could mark a vehicle "under
