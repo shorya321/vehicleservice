@@ -1,24 +1,6 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
-import { FREE_CANCELLATION_LINE } from '@/lib/bookings/cancellation-policy'
-
-export interface SearchResultVehicle {
-  id: string
-  name: string
-  category: string
-  categoryId?: string
-  capacity: number
-  luggageCapacity: number
-  features: string[]
-  vendorName: string
-  vendorRating: number
-  price: number
-  originalPrice?: number
-  duration: string
-  cancellationPolicy: string
-  instantConfirmation: boolean
-}
 
 export interface RouteResult {
   id: string
@@ -100,14 +82,6 @@ export interface VehicleTypesByCategory {
   minPrice: number
 }
 
-export interface VehiclesByCategory {
-  categoryId: string
-  categoryName: string
-  categorySlug: string
-  vehicles: SearchResultVehicle[]
-  minPrice: number
-}
-
 export interface SearchResult {
   type: 'route' | 'routes' | 'categories' | 'redirect' | 'zone' | 'zones'
   originName: string
@@ -115,8 +89,6 @@ export interface SearchResult {
   routeId?: string
   routeName?: string
   distance?: number
-  vehicles?: SearchResultVehicle[]
-  vehiclesByCategory?: VehiclesByCategory[]
   vehicleTypes?: VehicleTypeResult[]
   vehicleTypesByCategory?: VehicleTypesByCategory[]
   routes?: RouteResult[]
@@ -269,9 +241,6 @@ export async function getSearchResults(params: {
     return routesResult
   }
 
-  // Get the authenticated user
-  const { data: { user } } = await supabase.auth.getUser()
-
   // Find the specific route
   const { data: route, error: routeError } = await supabase
     .from('routes')
@@ -290,160 +259,6 @@ export async function getSearchResults(params: {
     return null
   }
 
-  // Get all available vehicles that meet passenger requirements
-  // Now showing all vehicles from all vendors (aggregator model)
-  const { data: vehicles, error: vehiclesError } = await supabase
-    .from('vehicles')
-    .select(`
-      id,
-      make,
-      model,
-      seats,
-      is_available,
-      business_id,
-      category_id,
-      vehicle_type_id,
-      vehicle_categories(
-        id,
-        name,
-        slug,
-        sort_order
-      ),
-      vehicle_types!vehicle_type_id(
-        price_multiplier
-      ),
-      vendor_applications!inner(
-        id,
-        business_name
-      )
-    `)
-    .gte('seats', params.passengers)
-    .eq('is_available', true)
-
-  if (vehiclesError) {
-    console.error('Error fetching vehicles:', vehiclesError)
-    return {
-      type: 'route',
-      originName: originDetails.name,
-      destinationName: destinationDetails.name,
-      routeId: route.id,
-      routeName: route.route_name,
-      distance: route.distance_km ?? undefined,
-      vehicles: []
-    }
-  }
-
-  // Get zone-based pricing
-  let zonePrice = 0 // Default price, will be set from zone pricing
-  if (originDetails.zone_id && destinationDetails.zone_id) {
-    const { data: zonePricingData, error: zonePricingError } = await supabase
-      .from('zone_pricing')
-      .select('base_price')
-      .eq('from_zone_id', originDetails.zone_id)
-      .eq('to_zone_id', destinationDetails.zone_id)
-      .eq('is_active', true)
-      .single()
-
-    if (!zonePricingError && zonePricingData) {
-      zonePrice = zonePricingData.base_price
-    } else {
-      console.error('Error fetching zone pricing:', zonePricingError)
-    }
-  }
-
-  // Map vehicles to search results
-  const searchVehicles: SearchResultVehicle[] = vehicles.map(vehicle => {
-    // Get vendor information directly from the vehicle
-    const vendor = vehicle.vendor_applications
-    
-    // Calculate price using zone base price and vehicle type multiplier
-    const vehicleTypeMultiplier = vehicle.vehicle_types?.price_multiplier || 1.0
-    const calculatedPrice = zonePrice * vehicleTypeMultiplier
-    
-    // Calculate duration
-    const hours = Math.floor((route.estimated_duration_minutes ?? 0) / 60)
-    const mins = (route.estimated_duration_minutes ?? 0) % 60
-    const duration = hours > 0 ? `${hours}h ${mins}m` : `${mins}m`
-
-    return {
-      id: vehicle.id,
-      name: `${vehicle.make} ${vehicle.model}`,
-      category: vehicle.vehicle_categories?.name || 'Standard',
-      categoryId: vehicle.category_id || 'uncategorized',
-      capacity: vehicle.seats || 4,
-      luggageCapacity: 2, // Default value since column doesn't exist
-      features: [], // Features not available in current schema
-      vendorName: vendor?.business_name || 'Unknown Vendor',
-      vendorRating: 4.5, // Default rating since rating column doesn't exist
-      price: calculatedPrice,
-      originalPrice: undefined, // No comparison price available
-      duration,
-      cancellationPolicy: FREE_CANCELLATION_LINE,
-      instantConfirmation: true
-    }
-  })
-
-  // Sort by price
-  searchVehicles.sort((a, b) => a.price - b.price)
-
-  // Group vehicles by category
-  const vehiclesByCategory: VehiclesByCategory[] = []
-  const categoryMap = new Map<string, VehiclesByCategory>()
-
-  // First, get all unique categories
-  const { data: allCategories } = await supabase
-    .from('vehicle_categories')
-    .select('*')
-    .order('sort_order')
-    .order('name')
-
-  // Initialize categories
-  if (allCategories) {
-    allCategories.forEach(cat => {
-      categoryMap.set(cat.id, {
-        categoryId: cat.id,
-        categoryName: cat.name,
-        categorySlug: cat.slug,
-        vehicles: [],
-        minPrice: Number.MAX_VALUE
-      })
-    })
-  }
-
-  // Add "uncategorized" for vehicles without category
-  categoryMap.set('uncategorized', {
-    categoryId: 'uncategorized',
-    categoryName: 'Standard',
-    categorySlug: 'standard',
-    vehicles: [],
-    minPrice: Number.MAX_VALUE
-  })
-
-  // Group vehicles
-  searchVehicles.forEach(vehicle => {
-    const categoryId = vehicle.categoryId || 'uncategorized'
-    const category = categoryMap.get(categoryId)
-    
-    if (category) {
-      category.vehicles.push(vehicle)
-      category.minPrice = Math.min(category.minPrice, vehicle.price)
-    }
-  })
-
-  // Convert to array and filter out empty categories
-  vehiclesByCategory.push(...Array.from(categoryMap.values())
-    .filter(cat => cat.vehicles.length > 0)
-    .sort((a, b) => {
-      // Sort by sort_order if available, otherwise by name
-      const catA = allCategories?.find(c => c.id === a.categoryId)
-      const catB = allCategories?.find(c => c.id === b.categoryId)
-      
-      if (catA?.sort_order !== undefined && catB?.sort_order !== undefined) {
-        return (catA.sort_order ?? 0) - (catB.sort_order ?? 0)
-      }
-      return a.categoryName.localeCompare(b.categoryName)
-    }))
-
   // Get vehicle types for this route with zone-based pricing
   const { vehicleTypes, vehicleTypesByCategory } = await getVehicleTypesForRoute(
     route.id, 
@@ -459,8 +274,6 @@ export async function getSearchResults(params: {
     routeId: route.id,
     routeName: route.route_name,
     distance: route.distance_km ?? undefined,
-    vehicles: searchVehicles,
-    vehiclesByCategory,
     vehicleTypes,
     vehicleTypesByCategory
   }
@@ -771,7 +584,6 @@ async function getRouteById(
     type: 'route',
     originName: route.origin_location.name,
     destinationName: route.destination_location.name,
-    vehicles: [],
     vehicleTypes,
     vehicleTypesByCategory
   }

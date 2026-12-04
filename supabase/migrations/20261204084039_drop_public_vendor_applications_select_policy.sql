@@ -1,0 +1,24 @@
+-- Applied via Supabase MCP apply_migration; version 20261204084039 is the one the
+-- server recorded. This file is a mirror for history, not a deploy path (see README.md).
+--
+-- "Public can view approved vendors" (USING (status = 'approved'), TO public; created on
+-- the server, no earlier file) let anyone holding the anon key read every approved
+-- vendor's banking_details (IBAN), documents, registration_number, contact details,
+-- user_id and reviewed_by, and let every vendor read every other approved vendor's row.
+--
+-- No reader depends on it:
+--   - admin, customer-account and business paths read with the service-role client;
+--   - vendor portal, get-vendor-id, vehicle upload signing, /vendor-application and
+--     /become-vendor read the caller's own row via "Users can view own vendor application";
+--   - the 27 policies on other tables that subquery vendor_applications all filter by
+--     auth.uid(), so they only ever needed the caller's own row;
+--   - the public search's vehicles -> vendor_applications!inner join now returns no
+--     vehicles for guests, but it only feeds the unused `vehicles`/`vehiclesByCategory`
+--     result fields; the page renders `vehicleTypes` from a separate query. Verified: the
+--     same search lists the same 15 vehicle types and prices before and after.
+--
+-- Rollback:
+--   CREATE POLICY "Public can view approved vendors" ON public.vendor_applications
+--   FOR SELECT TO public USING (status = 'approved');
+
+DROP POLICY IF EXISTS "Public can view approved vendors" ON public.vendor_applications;
