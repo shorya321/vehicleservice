@@ -591,8 +591,10 @@ export async function acceptAndAssignResources(
     )
   }
 
-  // Update assignment
-  const { error } = await supabase
+  // Vendors can only read booking_assignments under RLS, so this writes with the service
+  // role. It stays scoped to this vendor's row, and to a status that is still open, so a
+  // row that closed after the check above is refused rather than silently re-opened.
+  const { data: acceptedRows, error } = await adminClient
     .from('booking_assignments')
     .update({
       driver_id: driverId,
@@ -602,7 +604,9 @@ export async function acceptAndAssignResources(
       estimated_duration_hours: holdHours
     })
     .eq('id', assignmentId)
-    .eq('vendor_id', vendorApp.id) // Ensure vendor can only update their own assignments
+    .eq('vendor_id', vendorApp.id)
+    .in('status', ['pending', 'accepted'])
+    .select('id')
 
   if (error) {
     console.error('Failed to update booking assignment - Full error details:', {
@@ -617,6 +621,10 @@ export async function acceptAndAssignResources(
       status: 'accepted'
     })
     throw new Error(`Failed to accept and assign resources: ${error.message}`)
+  }
+
+  if (!acceptedRows || acceptedRows.length === 0) {
+    throw new Error('This booking is no longer open. Refresh your bookings list.')
   }
 
   // Create schedule entries for both driver and vehicle.
@@ -849,8 +857,9 @@ export async function rejectAssignment(
     )
   }
 
-  // Update assignment with rejection details
-  const { error } = await supabase
+  // Service role: vendors can only read booking_assignments under RLS. Scoped to this
+  // vendor's row and to 'pending', so a row that changed since the check is not rewritten.
+  const { data: rejectedRows, error } = await adminClient
     .from('booking_assignments')
     .update({
       status: 'rejected',
@@ -859,11 +868,17 @@ export async function rejectAssignment(
       notes: reason ? `Rejected: ${reason}` : 'Rejected by vendor'
     })
     .eq('id', assignmentId)
-    .eq('vendor_id', vendorApp.id) // Ensure vendor can only update their own assignments
+    .eq('vendor_id', vendorApp.id)
+    .eq('status', 'pending')
+    .select('id')
 
   if (error) {
     console.error('Error rejecting assignment:', error)
     throw new Error('Failed to reject assignment')
+  }
+
+  if (!rejectedRows || rejectedRows.length === 0) {
+    throw new Error('This booking can no longer be rejected. Refresh your bookings list.')
   }
 
   // The business is left holding an unassigned booking, so tell it. Owner only: nothing
@@ -1149,11 +1164,15 @@ export async function updateAssignmentDuration(
 
   const previousHours = assignment.estimated_duration_hours
 
-  const { error: durationError } = await supabase
+  // Service role: vendors can only read booking_assignments under RLS. Scoped to this
+  // vendor's row and to 'accepted', so a booking closed since the check keeps its hold.
+  const { data: durationRows, error: durationError } = await adminClient
     .from('booking_assignments')
     .update({ estimated_duration_hours: holdHours })
     .eq('id', assignmentId)
     .eq('vendor_id', vendorApp.id)
+    .eq('status', 'accepted')
+    .select('id')
 
   if (durationError) {
     console.error('Failed to store booking duration:', {
@@ -1162,6 +1181,10 @@ export async function updateAssignmentDuration(
       holdHours,
     })
     throw new Error('Could not save the new duration. Please try again.')
+  }
+
+  if (!durationRows || durationRows.length === 0) {
+    throw new Error('This booking is no longer accepted. Refresh your bookings list.')
   }
 
   try {
@@ -1189,7 +1212,7 @@ export async function updateAssignmentDuration(
     }
   } catch (scheduleError) {
     // The stored duration must not claim a window the calendar does not hold, so put it back.
-    await supabase
+    await adminClient
       .from('booking_assignments')
       .update({ estimated_duration_hours: previousHours })
       .eq('id', assignmentId)
