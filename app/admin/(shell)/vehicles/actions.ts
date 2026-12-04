@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server"
 import { revalidatePath } from "next/cache"
 import { removeVehicleImage, removeVehicleImages } from "@/lib/vehicles/server-storage"
+import { FOREIGN_IMAGE_ERROR, isAcceptableVehicleImageUrl } from "@/lib/vehicles/image-ownership"
 import {
   adminVehicleMutationSchema,
   firstIssueMessage,
@@ -216,6 +217,11 @@ export async function createAdminVehicle(formData: AdminVehicleFormData) {
     return { error: authError }
   }
 
+  // The admin form uploads into the selected vendor's folder; nothing else is accepted.
+  if (!isAcceptableVehicleImageUrl(vehicle.primaryImageUrl, vehicle.business_id)) {
+    return { error: FOREIGN_IMAGE_ERROR }
+  }
+
   const typeCheck = await loadValidatedVehicleType(supabase, vehicle)
 
   if ('error' in typeCheck) {
@@ -276,13 +282,18 @@ export async function updateAdminVehicle(id: string, formData: AdminVehicleFormD
   // Read the stored image rather than trusting the client's copy of it.
   const { data: existing, error: fetchError } = await supabase
     .from('vehicles')
-    .select('primary_image_url')
+    .select('primary_image_url, business_id')
     .eq('id', id)
     .single()
 
   if (fetchError) {
     console.error('Error loading vehicle:', fetchError)
     return { error: fetchError.message }
+  }
+
+  // The image it already has, none, or a fresh upload in the selected vendor's folder.
+  if (!isAcceptableVehicleImageUrl(vehicle.primaryImageUrl, vehicle.business_id, existing.primary_image_url)) {
+    return { error: FOREIGN_IMAGE_ERROR }
   }
 
   const { data, error } = await supabase
@@ -313,8 +324,10 @@ export async function updateAdminVehicle(id: string, formData: AdminVehicleFormD
 
   const previousImage = existing?.primary_image_url
 
+  // Owned by the business the vehicle had before this update, which may differ if the
+  // admin moved it to another vendor.
   if (previousImage && previousImage !== vehicle.primaryImageUrl) {
-    await removeVehicleImage(previousImage)
+    await removeVehicleImage(previousImage, existing.business_id)
   }
 
   revalidatePath('/admin/vehicles')
@@ -346,7 +359,7 @@ export async function deleteAdminVehicle(id: string) {
   // storage object would be orphaned.
   const { data: existing } = await supabase
     .from('vehicles')
-    .select('primary_image_url')
+    .select('primary_image_url, business_id')
     .eq('id', id)
     .single()
 
@@ -362,7 +375,7 @@ export async function deleteAdminVehicle(id: string) {
 
   // Only after the row is gone, so a failed delete never destroys a live image.
   if (existing?.primary_image_url) {
-    await removeVehicleImage(existing.primary_image_url)
+    await removeVehicleImage(existing.primary_image_url, existing.business_id)
   }
 
   revalidatePath('/admin/vehicles')
@@ -438,7 +451,7 @@ export async function bulkDeleteAdminVehicles(ids: string[]) {
     .from('vehicles')
     .delete()
     .in('id', ids)
-    .select('primary_image_url')
+    .select('primary_image_url, business_id')
 
   if (error) {
     console.error('Error bulk deleting vehicles:', error)
@@ -448,7 +461,9 @@ export async function bulkDeleteAdminVehicles(ids: string[]) {
   // Best-effort, and only after the rows are gone. Previously omitted here
   // while the single-vehicle delete did it, so every use of Delete Selected
   // left its images behind in the bucket forever.
-  await removeVehicleImages((deleted ?? []).map((vehicle) => vehicle.primary_image_url))
+  await removeVehicleImages(
+    (deleted ?? []).map((vehicle) => ({ url: vehicle.primary_image_url, businessId: vehicle.business_id }))
+  )
 
   revalidatePath('/admin/vehicles')
   revalidatePath('/vendor/vehicles')

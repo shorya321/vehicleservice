@@ -194,7 +194,7 @@ export async function deleteVendorApplication(id: string) {
   // RESTRICT on `vendor_direct_bookings.vehicle_id` never blocks this.
   const { data: vehicles } = await supabase
     .from('vehicles')
-    .select('primary_image_url')
+    .select('primary_image_url, business_id')
     .eq('business_id', id)
 
   const { error } = await supabase
@@ -210,7 +210,9 @@ export async function deleteVendorApplication(id: string) {
   // Only after the row is gone, so a failed delete never destroys live images.
   // Best-effort by design: this never throws, so a storage hiccup cannot report
   // a delete that actually succeeded as a failure.
-  await removeVehicleImages((vehicles ?? []).map((vehicle) => vehicle.primary_image_url))
+  await removeVehicleImages(
+    (vehicles ?? []).map((vehicle) => ({ url: vehicle.primary_image_url, businessId: vehicle.business_id }))
+  )
 
   revalidatePath('/admin/vendor-applications')
 }
@@ -228,7 +230,7 @@ export async function bulkDeleteVendorApplications(ids: string[]) {
   // ordering applies.
   const { data: vehicles } = await supabase
     .from('vehicles')
-    .select('primary_image_url')
+    .select('primary_image_url, business_id')
     .in('business_id', ids)
 
   const { error } = await supabase
@@ -240,7 +242,9 @@ export async function bulkDeleteVendorApplications(ids: string[]) {
     throw new Error(error.message)
   }
 
-  await removeVehicleImages((vehicles ?? []).map((vehicle) => vehicle.primary_image_url))
+  await removeVehicleImages(
+    (vehicles ?? []).map((vehicle) => ({ url: vehicle.primary_image_url, businessId: vehicle.business_id }))
+  )
 
   revalidatePath('/admin/vendor-applications')
   return { count: ids.length }

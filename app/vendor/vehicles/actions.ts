@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server"
 import { Vehicle, VehicleFilters } from "@/lib/types/vehicle"
 import { VehicleCategory } from "@/lib/types/vehicle-category"
 import { removeVehicleImage, removeVehicleImages } from "@/lib/vehicles/server-storage"
+import { FOREIGN_IMAGE_ERROR, isAcceptableVehicleImageUrl } from "@/lib/vehicles/image-ownership"
 import {
   firstIssueMessage,
   vehicleMutationSchema,
@@ -135,7 +136,7 @@ export async function deleteVehicle(vehicleId: string, businessId: string): Prom
     // the storage object would be orphaned.
     const { data: existing } = await supabase
       .from('vehicles')
-      .select('primary_image_url')
+      .select('primary_image_url, business_id')
       .eq('id', vehicleId)
       .eq('business_id', businessId)
       .single()
@@ -153,7 +154,7 @@ export async function deleteVehicle(vehicleId: string, businessId: string): Prom
 
     // Only after the row is gone, so a failed delete never destroys a live image.
     if (existing?.primary_image_url) {
-      await removeVehicleImage(existing.primary_image_url)
+      await removeVehicleImage(existing.primary_image_url, existing.business_id)
     }
 
     revalidatePath('/vendor/vehicles')
@@ -172,7 +173,7 @@ export async function bulkDeleteVehicles(vehicleIds: string[], businessId: strin
     // and the storage objects would be orphaned.
     const { data: existing } = await supabase
       .from('vehicles')
-      .select('primary_image_url')
+      .select('primary_image_url, business_id')
       .in('id', vehicleIds)
       .eq('business_id', businessId)
 
@@ -188,7 +189,9 @@ export async function bulkDeleteVehicles(vehicleIds: string[], businessId: strin
     }
 
     // Only after the rows are gone, so a failed delete never destroys live images.
-    await removeVehicleImages((existing ?? []).map((v) => v.primary_image_url))
+    await removeVehicleImages(
+      (existing ?? []).map((v) => ({ url: v.primary_image_url, businessId: v.business_id }))
+    )
 
     revalidatePath('/vendor/vehicles')
     return { success: true }
@@ -236,6 +239,13 @@ export async function createVehicle(
   }
 
   const vehicle = parsed.data
+
+  // Only a fresh upload in this vendor's own folder. RLS already pins business_id
+  // to the caller's own application, so this pins the image to the same owner.
+  if (!isAcceptableVehicleImageUrl(vehicle.primaryImageUrl, businessId)) {
+    return { error: FOREIGN_IMAGE_ERROR }
+  }
+
   const supabase = await createClient()
 
   const typeCheck = await loadValidatedVehicleType(supabase, vehicle)
@@ -298,7 +308,7 @@ export async function updateVehicle(
     // Read the stored image rather than trusting the client's copy of it.
     const { data: existing, error: fetchError } = await supabase
       .from('vehicles')
-      .select('primary_image_url')
+      .select('primary_image_url, business_id')
       .eq('id', vehicleId)
       .eq('business_id', businessId)
       .single()
@@ -306,6 +316,11 @@ export async function updateVehicle(
     if (fetchError) {
       console.error('Error loading vehicle:', fetchError)
       return { error: fetchError.message }
+    }
+
+    // The image it already has, none, or a fresh upload in its own folder.
+    if (!isAcceptableVehicleImageUrl(vehicle.primaryImageUrl, existing.business_id, existing.primary_image_url)) {
+      return { error: FOREIGN_IMAGE_ERROR }
     }
 
     const { error } = await supabase
@@ -335,7 +350,7 @@ export async function updateVehicle(
     const previousImage = existing?.primary_image_url
 
     if (previousImage && previousImage !== vehicle.primaryImageUrl) {
-      await removeVehicleImage(previousImage)
+      await removeVehicleImage(previousImage, existing.business_id)
     }
 
     revalidatePath('/vendor/vehicles')
