@@ -32,6 +32,7 @@ import { completeBooking } from '../../actions'
 import { AssignResourcesModal } from '../../components/assign-resources-modal'
 import { ChangeDurationModal } from '../../components/change-duration-modal'
 import { RejectAssignmentModal } from '../../components/reject-assignment-modal'
+import { CompleteBookingDialog } from '../../components/complete-booking-dialog'
 import { AssignmentPanel } from './assignment-panel'
 import { ServiceRequirements } from './service-requirements'
 import { useVendorData } from '@/lib/vendor/vendor-data-context'
@@ -77,6 +78,7 @@ export function BookingDetail({ booking }: BookingDetailProps) {
   const [showReject, setShowReject] = useState(false)
   const [showDuration, setShowDuration] = useState(false)
   const [isCompleting, setIsCompleting] = useState(false)
+  const [confirmComplete, setConfirmComplete] = useState(false)
 
   const reference = booking.tripNumber || booking.bookingNumber
   const isPending = booking.assignmentStatus === 'pending'
@@ -94,6 +96,7 @@ export function BookingDetail({ booking }: BookingDetailProps) {
       toast.error(error instanceof Error ? error.message : 'Failed to complete booking')
     } finally {
       setIsCompleting(false)
+      setConfirmComplete(false)
     }
   }
 
@@ -514,8 +517,9 @@ export function BookingDetail({ booking }: BookingDetailProps) {
                   <Button
                     variant="outline"
                     className="w-full"
-                    onClick={handleComplete}
-                    disabled={isCompleting || !hasResources}
+                    onClick={() => setConfirmComplete(true)}
+                    // A trip cannot be completed before its pickup time; the server refuses it too.
+                    disabled={isCompleting || !hasResources || !booking.pickupTimeReached}
                     title={
                       hasResources
                         ? undefined
@@ -523,7 +527,7 @@ export function BookingDetail({ booking }: BookingDetailProps) {
                     }
                   >
                     <CheckCircle className="mr-2 h-4 w-4" />
-                    Mark Completed
+                    {booking.pickupTimeReached ? 'Mark Completed' : 'Mark Completed (after pickup)'}
                   </Button>
                 </>
               )}
@@ -564,6 +568,13 @@ export function BookingDetail({ booking }: BookingDetailProps) {
           onClose={() => setShowDuration(false)}
         />
       )}
+
+      <CompleteBookingDialog
+        tripLabel={confirmComplete ? reference : null}
+        isCompleting={isCompleting}
+        onConfirm={handleComplete}
+        onCancel={() => setConfirmComplete(false)}
+      />
     </>
   )
 }

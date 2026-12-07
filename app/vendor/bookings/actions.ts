@@ -33,7 +33,8 @@ import {
   buildBusinessSideRecipients,
   loadBookingCreatorById,
 } from '@/lib/business/email/recipients'
-import { toBookingTz, getBookingTimezone } from '@/lib/utils/timezone'
+import { toBookingTz, getBookingTimezone, formatBookingDateTime } from '@/lib/utils/timezone'
+import { BOOKING_STATUSES_CLOSED_TO_COMPLETION, pickupTimeReached } from '@/lib/vendor/bookings/completion'
 import { tripAssignmentLabel } from '@/lib/trips/display'
 import { isVendorSuspended, SUSPENDED_VENDOR_MESSAGE } from '@/lib/vendor/suspension'
 
@@ -108,6 +109,8 @@ export interface VendorBooking {
    * browser clock could disagree with the availability answer this explains.
    */
   pickup_has_passed?: boolean
+  /** Pickup time is now or past, so Mark Completed may be offered. Derived server-side. */
+  pickup_time_reached?: boolean
   notes: string | null
   booking: {
     id: string
@@ -402,6 +405,7 @@ export async function getVendorAssignedBookings(filters?: BookingFilters) {
       assignment.status === 'pending' &&
       !!assignment.booking?.pickup_datetime &&
       new Date(assignment.booking.pickup_datetime).getTime() < now,
+    pickup_time_reached: pickupTimeReached(assignment.booking?.pickup_datetime, now),
   }))
 }
 
@@ -1296,34 +1300,79 @@ export async function completeBooking(assignmentId: string) {
     )
   }
 
-  // Update booking status to completed (handle both customer and business bookings)
-  const tableName = booking.bookingType === 'customer' ? 'bookings' : 'business_bookings'
-  const { error: updateError } = await adminClient
-    .from(tableName)
-    .update({
-      booking_status: 'completed',
-      updated_at: new Date().toISOString()
-    })
-    .eq('id', booking.id)
-
-  if (updateError) {
-    console.error('Error updating booking status:', updateError)
-    throw new Error('Failed to complete booking')
+  // A booking admin already cancelled stays cancelled, even when its assignment was left
+  // accepted. Flipping it to completed would also block the refund, which needs cancelled.
+  if ((BOOKING_STATUSES_CLOSED_TO_COMPLETION as readonly string[]).includes(booking.bookingStatus)) {
+    throw new Error('This booking was cancelled, so it cannot be marked completed. Refresh your bookings list.')
   }
 
-  // Update assignment status to completed with timestamp
-  const { error: assignmentUpdateError } = await adminClient
+  // A trip cannot be completed before it happens. Completing early frees the driver and
+  // vehicle for other bookings and removes the customer's and business's cancel option.
+  if (!pickupTimeReached(booking.pickupDatetime, Date.now())) {
+    throw new Error(
+      `You can mark this trip completed after its pickup time (${formatBookingDateTime(booking.pickupDatetime)}).`
+    )
+  }
+
+  // Everything that can refuse has refused by now. The writes below run in this order
+  // because the database triggers make rollbacks noisy: an assignment put back to accepted
+  // re-sends "vendor accepted" notices, and a booking put back from completed tells the
+  // customer it un-finished. So the assignment is claimed first, scoped to this vendor and
+  // still accepted; zero rows means a double click or a change elsewhere, and nothing at all
+  // has been written.
+  const completedAt = new Date().toISOString()
+  const { data: claimedRows, error: assignmentUpdateError } = await adminClient
     .from('booking_assignments')
-    .update({
-      status: 'completed',
-      completed_at: new Date().toISOString(),
-      updated_at: new Date().toISOString()
-    })
+    .update({ status: 'completed', completed_at: completedAt, updated_at: completedAt })
     .eq('id', assignmentId)
+    .eq('vendor_id', vendorApp.id)
+    .eq('status', 'accepted')
+    .select('id')
 
   if (assignmentUpdateError) {
     console.error('Error updating assignment status:', assignmentUpdateError)
-    // Don't throw - booking is already completed, just log the error
+    throw new Error('Failed to complete booking')
+  }
+  if (!claimedRows || claimedRows.length === 0) {
+    throw new Error('This booking can no longer be completed. Refresh your bookings list.')
+  }
+
+  // The booking write is guarded too, in case admin cancelled it after the check above.
+  const tableName = booking.bookingType === 'customer' ? 'bookings' : 'business_bookings'
+  const { data: completedRows, error: updateError } = await adminClient
+    .from(tableName)
+    .update({ booking_status: 'completed', updated_at: new Date().toISOString() })
+    .eq('id', booking.id)
+    .not('booking_status', 'in', `(${BOOKING_STATUSES_CLOSED_TO_COMPLETION.join(',')})`)
+    .select('id')
+
+  if (updateError) {
+    // The trip is recorded as done on the vendor side; the booking row just did not follow.
+    // Leaving it is safer than rolling the assignment back (see above), and admin can
+    // complete or cancel the booking from its page.
+    console.error('Error updating booking status after the assignment was completed:', updateError)
+    throw new Error('Failed to complete booking')
+  }
+
+  if (!completedRows || completedRows.length === 0) {
+    // Admin cancelled the booking in between. Close the assignment the way admin's cancel
+    // does, and release its holds, so the vendor side does not read as completed.
+    const { error: closeError } = await adminClient
+      .from('booking_assignments')
+      .update({
+        status: 'cancelled',
+        completed_at: null,
+        cancelled_at: new Date().toISOString(),
+        cancellation_reason: 'Booking cancelled',
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', assignmentId)
+      .eq('status', 'completed')
+    if (closeError) {
+      console.error('Error closing the assignment of a cancelled booking:', closeError)
+    }
+    await AvailabilityService.removeSchedule(assignmentId)
+    throw new Error('This booking was cancelled, so it cannot be marked completed. Refresh your bookings list.')
   }
 
   // Free vehicle and driver resources
@@ -1663,6 +1712,7 @@ export async function getVendorBookingDetail(
       assignment.status === 'pending' &&
       !!booking.pickupDatetime &&
       new Date(booking.pickupDatetime).getTime() < Date.now(),
+    pickupTimeReached: pickupTimeReached(booking.pickupDatetime, Date.now()),
   }
 
   return { status: 'ok', detail }

@@ -45,6 +45,7 @@ import { VendorBooking, completeBooking } from '../actions'
 import { AssignResourcesModal } from './assign-resources-modal'
 import { RejectAssignmentModal } from './reject-assignment-modal'
 import { ChangeDurationModal } from './change-duration-modal'
+import { CompleteBookingDialog } from './complete-booking-dialog'
 import { tripEndFrom } from '@/lib/vendor/bookings/duration'
 import { useVendorData } from '@/lib/vendor/vendor-data-context'
 
@@ -71,6 +72,11 @@ export function BookingsTable({ bookings }: BookingsTableProps) {
     bookedHours: number | null
   } | null>(null)
   const [isCompleting, setIsCompleting] = useState(false)
+  // Mark Completed asks first; this holds the trip awaiting confirmation.
+  const [completeTarget, setCompleteTarget] = useState<{
+    assignmentId: string
+    bookingNumber: string
+  } | null>(null)
 
   const handleCompleteBooking = async (assignmentId: string, bookingNumber: string) => {
     try {
@@ -83,6 +89,7 @@ export function BookingsTable({ bookings }: BookingsTableProps) {
       toast.error(error instanceof Error ? error.message : 'Failed to complete booking')
     } finally {
       setIsCompleting(false)
+      setCompleteTarget(null)
     }
   }
 
@@ -401,15 +408,16 @@ export function BookingsTable({ bookings }: BookingsTableProps) {
                             </DropdownMenuItem>
                             <DropdownMenuSeparator />
                             <DropdownMenuItem
-                              onClick={() => handleCompleteBooking(
-                                assignment.id,
-                                assignment.booking?.trip_number || assignment.booking?.booking_number || 'N/A'
-                              )}
-                              disabled={isCompleting}
+                              onClick={() => setCompleteTarget({
+                                assignmentId: assignment.id,
+                                bookingNumber: assignment.booking?.trip_number || assignment.booking?.booking_number || 'N/A',
+                              })}
+                              // A trip cannot be completed before its pickup time; the server refuses it too.
+                              disabled={isCompleting || !assignment.pickup_time_reached}
                               className="text-green-700 dark:text-green-400"
                             >
                               <CheckCircle className="mr-2 h-4 w-4" />
-                              Mark Completed
+                              {assignment.pickup_time_reached ? 'Mark Completed' : 'Mark Completed (after pickup)'}
                             </DropdownMenuItem>
                           </>
                         )}
@@ -450,6 +458,15 @@ export function BookingsTable({ bookings }: BookingsTableProps) {
           onClose={() => setDurationModalData(null)}
         />
       )}
+
+      <CompleteBookingDialog
+        tripLabel={completeTarget?.bookingNumber ?? null}
+        isCompleting={isCompleting}
+        onConfirm={() => {
+          if (completeTarget) handleCompleteBooking(completeTarget.assignmentId, completeTarget.bookingNumber)
+        }}
+        onCancel={() => setCompleteTarget(null)}
+      />
     </>
   )
 }

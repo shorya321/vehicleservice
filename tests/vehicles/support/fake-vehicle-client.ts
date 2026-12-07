@@ -52,6 +52,10 @@ export function makeFakeClient(respond: Respond, calls: FakeQuery[], userId = 'u
           query.filters.push(['in', col, val])
           return builder
         },
+        not(col: string, operator: string, val: unknown) {
+          query.filters.push([`not.${operator}`, col, val])
+          return builder
+        },
         single: finish,
         maybeSingle: finish,
         then: (ok: (r: unknown) => unknown, fail?: (e: unknown) => unknown) => finish().then(ok, fail),

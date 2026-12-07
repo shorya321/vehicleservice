@@ -161,6 +161,9 @@ export interface VendorBookingDetail {
    * availability answer this explains.
    */
   pickupHasPassed: boolean
+
+  /** Pickup time is now or past, so Mark Completed may be offered. Derived server-side. */
+  pickupTimeReached: boolean
 }
 
 /**
