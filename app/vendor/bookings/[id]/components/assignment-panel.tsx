@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 import { toBookingTz } from '@/lib/utils/timezone'
 import type { VendorBookingDetail } from '@/lib/vendor/bookings/types'
+import { completedLabel } from '@/lib/vendor/bookings/completion'
 
 const STATUS_STYLES: Record<string, { wrap: string; text: string; icon: typeof CheckCircle }> = {
   completed: {
@@ -152,7 +153,12 @@ export function AssignmentPanel({ booking }: AssignmentPanelProps) {
           {booking.completedAt && (
             <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
               <CheckCircle className="h-4 w-4 flex-shrink-0" />
-              <span className="font-medium">Completed {stamp(booking.completedAt)}</span>
+              <span className="font-medium">
+                {/* An automatic completion stores the trip end, not the moment the job ran. */}
+                {completedLabel(booking.autoCompletedAt)}
+                {booking.autoCompletedAt ? ', trip ended ' : ' '}
+                {stamp(booking.completedAt)}
+              </span>
             </div>
           )}
           {booking.rejectedAt && (

@@ -440,6 +440,7 @@ export type Database = {
           accepted_at: string | null
           assigned_at: string
           assigned_by: string | null
+          auto_completed_at: string | null
           booking_id: string | null
           business_booking_id: string | null
           cancellation_reason: string | null
@@ -461,6 +462,7 @@ export type Database = {
           accepted_at?: string | null
           assigned_at?: string
           assigned_by?: string | null
+          auto_completed_at?: string | null
           booking_id?: string | null
           business_booking_id?: string | null
           cancellation_reason?: string | null
@@ -482,6 +484,7 @@ export type Database = {
           accepted_at?: string | null
           assigned_at?: string
           assigned_by?: string | null
+          auto_completed_at?: string | null
           booking_id?: string | null
           business_booking_id?: string | null
           cancellation_reason?: string | null

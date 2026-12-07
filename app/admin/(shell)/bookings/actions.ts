@@ -154,6 +154,8 @@ export interface BookingWithCustomer {
     status: string
     assigned_at: string
     accepted_at: string | null
+    /** Set when the database job closed this trip because nobody marked it completed. */
+    auto_completed_at?: string | null
     notes: string | null
     vendor: {
       id: string
@@ -298,6 +300,7 @@ export async function getBookingDetails(bookingId: string) {
         assigned_at,
         accepted_at,
         completed_at,
+        auto_completed_at,
         cancelled_at,
         cancellation_reason,
         notes,
@@ -465,6 +468,7 @@ export async function getBookingDetails(bookingId: string) {
         assigned_at,
         accepted_at,
         completed_at,
+        auto_completed_at,
         cancelled_at,
         cancellation_reason,
         notes,

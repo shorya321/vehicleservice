@@ -94,6 +94,8 @@ export interface VendorBookingDetail {
   rejectedAt: string | null
   rejectionReason: string | null
   completedAt: string | null
+  /** Set when the database job closed this trip because nobody marked it completed. */
+  autoCompletedAt: string | null
   cancelledAt: string | null
   cancellationReason: string | null
   /** Set by admin when handing the job over, not by the vendor. */

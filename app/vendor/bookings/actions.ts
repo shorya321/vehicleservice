@@ -101,6 +101,8 @@ export interface VendorBooking {
   status: string
   assigned_at: string
   accepted_at: string | null
+  /** Set when the database job closed this trip because nobody marked it completed. */
+  auto_completed_at: string | null
   /** Hours the vehicle and driver are held from pickup. Null on assignments never accepted. */
   estimated_duration_hours: number | null
   /**
@@ -219,6 +221,7 @@ export async function getVendorAssignedBookings(filters?: BookingFilters) {
       status,
       assigned_at,
       accepted_at,
+      auto_completed_at,
       estimated_duration_hours,
       notes,
       driver:vendor_drivers(
@@ -303,6 +306,7 @@ export async function getVendorAssignedBookings(filters?: BookingFilters) {
         status: assignment.status,
         assigned_at: assignment.assigned_at,
         accepted_at: assignment.accepted_at,
+        auto_completed_at: assignment.auto_completed_at ?? null,
         estimated_duration_hours: assignment.estimated_duration_hours,
         notes: assignment.notes,
         booking: {
@@ -1481,7 +1485,7 @@ export async function getVendorBookingDetail(
       `
       id, booking_id, business_booking_id, vendor_id, status,
       assigned_at, accepted_at, rejected_at, rejection_reason,
-      completed_at, cancelled_at, cancellation_reason,
+      completed_at, auto_completed_at, cancelled_at, cancellation_reason,
       estimated_duration_hours, notes,
       driver:vendor_drivers(id, first_name, last_name, phone, license_number),
       vehicle:vehicles(id, make, model, year, registration_number, seats)
@@ -1630,6 +1634,7 @@ export async function getVendorBookingDetail(
     rejectedAt: assignment.rejected_at,
     rejectionReason: assignment.rejection_reason,
     completedAt: assignment.completed_at,
+    autoCompletedAt: assignment.auto_completed_at,
     cancelledAt: assignment.cancelled_at,
     cancellationReason: assignment.cancellation_reason,
     assignmentNotes: assignment.notes,

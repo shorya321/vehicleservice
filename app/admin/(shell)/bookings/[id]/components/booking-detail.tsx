@@ -481,6 +481,7 @@ export function BookingDetail({ booking }: BookingDetailProps) {
                           </div>
                           {currentAssignment.status === 'completed' && currentAssignment.completed_at && (
                             <span className="text-sm text-blue-600 dark:text-blue-400 font-medium">
+                              {currentAssignment.auto_completed_at ? 'Completed automatically, trip ended ' : ''}
                               {format(toBookingTz(currentAssignment.completed_at), 'PPp')}
                             </span>
                           )}
@@ -549,7 +550,10 @@ export function BookingDetail({ booking }: BookingDetailProps) {
                           {currentAssignment.completed_at && (
                             <div className="flex items-center gap-2 text-sm text-muted-foreground">
                               <CheckCircle className="h-4 w-4 text-green-700 dark:text-green-400" />
-                              <span className="font-medium text-green-700 dark:text-green-400">Completed: {format(toBookingTz(currentAssignment.completed_at), 'PPp')}</span>
+                              <span className="font-medium text-green-700 dark:text-green-400">
+                                {/* An automatic completion stores the trip end, not the moment the job ran. */}
+                                {currentAssignment.auto_completed_at ? 'Completed automatically, trip ended' : 'Completed'}: {format(toBookingTz(currentAssignment.completed_at), 'PPp')}
+                              </span>
                             </div>
                           )}
 

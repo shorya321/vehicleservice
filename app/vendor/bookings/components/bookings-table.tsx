@@ -46,6 +46,7 @@ import { AssignResourcesModal } from './assign-resources-modal'
 import { RejectAssignmentModal } from './reject-assignment-modal'
 import { ChangeDurationModal } from './change-duration-modal'
 import { CompleteBookingDialog } from './complete-booking-dialog'
+import { completedLabel } from '@/lib/vendor/bookings/completion'
 import { tripEndFrom } from '@/lib/vendor/bookings/duration'
 import { useVendorData } from '@/lib/vendor/vendor-data-context'
 
@@ -93,7 +94,7 @@ export function BookingsTable({ bookings }: BookingsTableProps) {
     }
   }
 
-  const getStatusBadge = (status: string) => {
+  const getStatusBadge = (status: string, autoCompletedAt?: string | null) => {
     const tones: Record<string, StatusTone> = {
       accepted: 'success',
       completed: 'success-strong',
@@ -113,7 +114,7 @@ export function BookingsTable({ bookings }: BookingsTableProps) {
     return (
       <StatusPill tone={tones[status] ?? 'neutral'}>
         {icons[status]}
-        {statusLabel(status)}
+        {status === 'completed' ? completedLabel(autoCompletedAt) : statusLabel(status)}
       </StatusPill>
     )
   }
@@ -318,7 +319,7 @@ export function BookingsTable({ bookings }: BookingsTableProps) {
                     )}
                   </TableCell>
                   <TableCell>
-                    {getStatusBadge(assignment.status)}
+                    {getStatusBadge(assignment.status, assignment.auto_completed_at)}
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-right font-semibold">
                     {assignment.booking?.total_price ? formatCurrency(assignment.booking.total_price) : 'N/A'}

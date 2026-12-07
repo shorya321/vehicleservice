@@ -18,3 +18,12 @@ export function pickupTimeReached(pickupDatetime: string | null | undefined, now
 
 /** Booking states a vendor must never overwrite with completed. Refund needs `cancelled`. */
 export const BOOKING_STATUSES_CLOSED_TO_COMPLETION = ['cancelled', 'refunded'] as const
+
+/**
+ * How a completed trip is labelled. `auto_completed_at` is stamped by the database job
+ * `auto_complete_finished_trips`, which closes a trip nobody marked completed 24 hours after
+ * it ended, so vendor and admin can tell it apart from one the vendor confirmed.
+ */
+export function completedLabel(autoCompletedAt: string | null | undefined): string {
+  return autoCompletedAt ? 'Completed automatically' : 'Completed'
+}
