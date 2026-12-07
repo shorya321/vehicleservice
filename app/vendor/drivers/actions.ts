@@ -2,6 +2,12 @@
 
 import { bookingToday } from "@/lib/utils/timezone"
 import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
+import {
+  bulkRemovalBlockMessage,
+  loadResourceWork,
+  type RemovalAction,
+} from '@/lib/vendor/resources/removal-guard'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 
@@ -50,6 +56,42 @@ async function getCurrentVendorId() {
   }
   
   return vendor.id
+}
+
+/**
+ * Why these drivers cannot be deleted or terminated, or null when they can (vendor audit
+ * #9): not while they still have upcoming trips or direct bookings. `vendorId` comes from
+ * the login. Drivers that are not this vendor's are skipped; the write is scoped anyway.
+ */
+async function driverRemovalBlock(
+  vendorId: string,
+  driverIds: string[],
+  action: RemovalAction
+): Promise<string | null> {
+  const supabase = await createClient()
+  const { data: rows, error } = await supabase
+    .from('vendor_drivers')
+    .select('id, first_name, last_name')
+    .eq('vendor_id', vendorId)
+    .in('id', driverIds)
+
+  if (error) {
+    console.error('Driver removal check: driver lookup failed', error)
+    return 'We could not check this driver, so nothing was changed. Please try again.'
+  }
+
+  const items = (rows ?? []).map((d) => ({ id: d.id, name: `${d.first_name} ${d.last_name}`.trim() }))
+  if (items.length === 0) return null
+
+  const { work, error: workError } = await loadResourceWork(
+    createAdminClient(),
+    vendorId,
+    'driver',
+    items.map((i) => i.id),
+    Date.now()
+  )
+  if (workError) return workError
+  return bulkRemovalBlockMessage('driver', action, items, work)
 }
 
 // Get all drivers for the current vendor
@@ -170,6 +212,21 @@ export async function updateDriver(driverId: string, formData: FormData) {
       is_available: formData.get('is_available') === 'true',
       updated_at: new Date().toISOString()
     }
+
+    // Terminating through the edit form follows the same rule as the status menu (audit #9).
+    // A driver already terminated can still have other details corrected.
+    if (updateData.employment_status === 'terminated') {
+      const { data: current } = await supabase
+        .from('vendor_drivers')
+        .select('employment_status')
+        .eq('id', driverId)
+        .eq('vendor_id', vendorId)
+        .maybeSingle()
+      if (current?.employment_status !== 'terminated') {
+        const blocked = await driverRemovalBlock(vendorId, [driverId], 'terminate')
+        if (blocked) return { data: null, error: blocked }
+      }
+    }
     
     const { data, error } = await supabase
       .from('vendor_drivers')
@@ -196,6 +253,9 @@ export async function deleteDriver(driverId: string) {
   
   try {
     const vendorId = await getCurrentVendorId()
+
+    const blocked = await driverRemovalBlock(vendorId, [driverId], 'delete')
+    if (blocked) return { success: false, error: blocked }
     
     const { error } = await supabase
       .from('vendor_drivers')
@@ -249,6 +309,11 @@ export async function updateDriverStatus(driverId: string, status: string) {
   
   try {
     const vendorId = await getCurrentVendorId()
+
+    if (status === 'terminated') {
+      const blocked = await driverRemovalBlock(vendorId, [driverId], 'terminate')
+      if (blocked) return { success: false, error: blocked }
+    }
     
     const { error } = await supabase
       .from('vendor_drivers')
@@ -307,6 +372,9 @@ export async function bulkDeleteDrivers(driverIds: string[]) {
   try {
     const vendorId = await getCurrentVendorId()
 
+    const blocked = await driverRemovalBlock(vendorId, driverIds, 'delete')
+    if (blocked) return { success: false, error: blocked }
+
     const { error } = await supabase
       .from('vendor_drivers')
       .update({
@@ -333,6 +401,11 @@ export async function bulkUpdateDriverStatus(driverIds: string[], status: string
 
   try {
     const vendorId = await getCurrentVendorId()
+
+    if (status === 'terminated') {
+      const blocked = await driverRemovalBlock(vendorId, driverIds, 'terminate')
+      if (blocked) return { success: false, error: blocked }
+    }
 
     const { error } = await supabase
       .from('vendor_drivers')

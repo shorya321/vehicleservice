@@ -12,6 +12,8 @@ let respond: (q: FakeQuery) => { data: unknown; error: unknown }
 let calls: FakeQuery[]
 
 jest.mock('@/lib/supabase/server', () => ({ createClient: async () => makeFakeClient(respond, calls) }))
+// Deletes check the vehicle's trips with the service role first (vendor audit #9); none here.
+jest.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => makeFakeClient(respond, calls) }))
 jest.mock('@/lib/vehicles/server-storage', () => ({
   removeVehicleImage: (...a: unknown[]) => removeVehicleImage(...a),
   removeVehicleImages: (...a: unknown[]) => removeVehicleImages(...a),
@@ -39,12 +41,14 @@ const BLOG = `https://attacker.example/vehicles/blog/featured.jpeg`
 
 /** The stored row answers reads; writes succeed. */
 function storedImage(url: string | null) {
-  respond = (q) =>
-    q.op === 'select'
-      ? { data: q.filters.some(([op]) => op === 'in')
-          ? [{ primary_image_url: url, business_id: ANSHUL }]
-          : { primary_image_url: url, business_id: ANSHUL }, error: null }
-      : { data: null, error: null }
+  respond = (q) => {
+    if (q.op !== 'select') return { data: null, error: null }
+    // The signed-in vendor, and no trips for the delete check (vendor audit #9).
+    if (q.table === 'vendor_applications') return { data: { id: ANSHUL }, error: null }
+    if (q.table !== 'vehicles') return { data: [], error: null }
+    const row = { id: 'veh-1', make: 'M', model: 'V', registration_number: 'R1', primary_image_url: url, business_id: ANSHUL }
+    return { data: q.filters.some(([op]) => op === 'in') ? [row] : row, error: null }
+  }
 }
 
 const writes = () => calls.filter((c) => c.op !== 'select')

@@ -13,9 +13,22 @@ import {
 import { resolveLuggageCapacity } from "@/lib/vehicles/capacity"
 import { loadValidatedVehicleType } from "@/lib/vehicles/type-validation"
 import { revalidatePath } from "next/cache"
+import { createAdminClient } from "@/lib/supabase/admin"
+import {
+  BULK_REFUSED_PREFIX,
+  REMOVAL_CHECK_FAILED,
+  bulkRemovalBlockMessage,
+  loadResourceWork,
+  removalBlockMessage,
+} from "@/lib/vendor/resources/removal-guard"
 
 /** Postgres unique_violation. */
 const UNIQUE_VIOLATION = '23505'
+/** Postgres foreign_key_violation. */
+const FOREIGN_KEY_VIOLATION = '23503'
+const VEHICLE_NOT_FOUND = 'Vehicle not found. Refresh the page and try again.'
+const VEHICLE_IN_USE =
+  'One of these vehicles has trip history, so it cannot be deleted. Switch off Available to retire it instead.'
 
 function toUserFacingError(
   error: { code?: string; message: string },
@@ -129,69 +142,107 @@ export async function toggleVehicleAvailability(
 }
 
 export async function deleteVehicle(vehicleId: string, businessId: string): Promise<{ success?: boolean; error?: string }> {
-  const supabase = await createClient()
-
-  try {
-    // Read the image URL first: once the row is gone it is unrecoverable and
-    // the storage object would be orphaned.
-    const { data: existing } = await supabase
-      .from('vehicles')
-      .select('primary_image_url, business_id')
-      .eq('id', vehicleId)
-      .eq('business_id', businessId)
-      .single()
-
-    const { error } = await supabase
-      .from('vehicles')
-      .delete()
-      .eq('id', vehicleId)
-      .eq('business_id', businessId)
-
-    if (error) {
-      console.error('Error deleting vehicle:', error)
-      return { error: error.message }
-    }
-
-    // Only after the row is gone, so a failed delete never destroys a live image.
-    if (existing?.primary_image_url) {
-      await removeVehicleImage(existing.primary_image_url, existing.business_id)
-    }
-
-    revalidatePath('/vendor/vehicles')
-    return { success: true }
-  } catch (error) {
-    console.error('Unexpected error:', error)
-    return { error: 'An unexpected error occurred' }
-  }
+  return removeVehicles([vehicleId], businessId, 'single')
 }
 
 export async function bulkDeleteVehicles(vehicleIds: string[], businessId: string): Promise<{ success?: boolean; error?: string }> {
+  return removeVehicles(vehicleIds, businessId, 'bulk')
+}
+
+/**
+ * Deletes vehicles that were never used (vendor audit #9). A vehicle with an upcoming trip
+ * must have it moved first; one with any trip history is kept, so the record of which car
+ * did a trip survives, and is retired with Available. A selection is refused as a whole.
+ *
+ * The vendor is taken from the login: `businessId` comes from the browser, and the trip
+ * check reads with the service role, so trusting it would reveal another vendor's trips.
+ */
+async function removeVehicles(
+  vehicleIds: string[],
+  businessId: string,
+  mode: 'single' | 'bulk'
+): Promise<{ success?: boolean; error?: string }> {
   const supabase = await createClient()
 
   try {
-    // Read the image URLs first: once the rows are gone they are unrecoverable
-    // and the storage objects would be orphaned.
-    const { data: existing } = await supabase
-      .from('vehicles')
-      .select('primary_image_url, business_id')
-      .in('id', vehicleIds)
-      .eq('business_id', businessId)
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) return { error: 'You need to sign in again.' }
 
+    const { data: vendorApp } = await supabase
+      .from('vendor_applications')
+      .select('id')
+      .eq('user_id', user.id)
+      .single()
+
+    if (!vendorApp || vendorApp.id !== businessId) {
+      return { error: VEHICLE_NOT_FOUND }
+    }
+    const vendorId = vendorApp.id
+
+    // Read names and image URLs first: once the rows are gone they are unrecoverable and
+    // the storage objects would be orphaned.
+    const { data: existing, error: readError } = await supabase
+      .from('vehicles')
+      .select('id, make, model, registration_number, primary_image_url, business_id')
+      .in('id', vehicleIds)
+      .eq('business_id', vendorId)
+
+    if (readError) {
+      console.error('Error reading vehicles to delete:', readError)
+      return { error: REMOVAL_CHECK_FAILED }
+    }
+    const rows = existing ?? []
+    if (rows.length === 0) return { error: VEHICLE_NOT_FOUND }
+
+    const items = rows.map((v) => ({ id: v.id, name: `${v.make} ${v.model} (${v.registration_number})` }))
+    const { work, error: workError } = await loadResourceWork(
+      createAdminClient(),
+      vendorId,
+      'vehicle',
+      items.map((i) => i.id),
+      Date.now()
+    )
+    if (workError) return { error: workError }
+
+    const blocked = bulkRemovalBlockMessage('vehicle', 'delete', items, work)
+    if (blocked) return { error: blocked }
+
+    const ids = items.map((i) => i.id)
     const { error } = await supabase
       .from('vehicles')
       .delete()
-      .in('id', vehicleIds)
-      .eq('business_id', businessId)
+      .in('id', ids)
+      .eq('business_id', vendorId)
 
     if (error) {
       console.error('Error deleting vehicles:', error)
-      return { error: error.message }
+      // A direct booking added between the check and the delete. Never show the raw text.
+      if (error.code === FOREIGN_KEY_VIOLATION) {
+        return {
+          error: items.length === 1
+            ? removalBlockMessage('vehicle', 'delete', items[0].name, [{ ref: '', upcoming: false }]) ?? VEHICLE_IN_USE
+            : `${BULK_REFUSED_PREFIX} ${VEHICLE_IN_USE}`,
+        }
+      }
+      return { error: 'The vehicle could not be deleted. Please try again.' }
     }
 
-    // Only after the rows are gone, so a failed delete never destroys live images.
-    await removeVehicleImages(
-      (existing ?? []).map((v) => ({ url: v.primary_image_url, businessId: v.business_id }))
-    )
+    // Only after the rows are gone, so a failed delete never destroys a live image.
+    if (mode === 'single') {
+      if (rows[0].primary_image_url) await removeVehicleImage(rows[0].primary_image_url, rows[0].business_id)
+    } else {
+      await removeVehicleImages(rows.map((v) => ({ url: v.primary_image_url, businessId: v.business_id })))
+    }
+
+    // Calendar blocks point at the vehicle by id with no foreign key, so they would outlive
+    // it. Not fatal: the vehicle is already gone and the blocks reference nothing usable.
+    const { error: blockError } = await supabase
+      .from('resource_unavailability')
+      .delete()
+      .eq('vendor_id', vendorId)
+      .eq('resource_type', 'vehicle')
+      .in('resource_id', ids)
+    if (blockError) console.error('Deleted vehicles but not their calendar blocks:', blockError)
 
     revalidatePath('/vendor/vehicles')
     return { success: true }

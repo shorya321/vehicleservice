@@ -21,11 +21,13 @@ let assignmentRow: Record<string, unknown>
 let updatedRows: Array<{ id: string }>
 /** Pickup of the booking behind the assignment. Far future by default, so the clock never matters. */
 let pickupDatetime: string
+/** Fields of the selected driver row that a test changes (vendor audit #9). */
+let driverOverride: Record<string, unknown>
 
 function respond(q: FakeQuery): { data: unknown; error: unknown } {
   if (q.table === 'vendor_applications') return { data: { id: VENDOR, business_name: 'Anshul' }, error: null }
   if (q.table === 'vendor_drivers') {
-    return { data: { id: 'drv-1', vendor_id: VENDOR, first_name: 'A', last_name: 'B', email: null, phone: '1' }, error: null }
+    return { data: { id: 'drv-1', vendor_id: VENDOR, first_name: 'A', last_name: 'B', email: null, phone: '1', ...driverOverride }, error: null }
   }
   if (q.table === 'vehicles') return { data: { id: 'veh-1', business_id: VENDOR, make: 'M', model: 'V' }, error: null }
   if (q.table === 'booking_assignments') {
@@ -98,6 +100,7 @@ beforeEach(() => {
   adminCalls = []
   updatedRows = [{ id: ASSIGNMENT }]
   pickupDatetime = '2099-01-10T06:00:00Z'
+  driverOverride = { is_active: true, employment_status: 'active' }
   assignmentRow = {
     id: ASSIGNMENT,
     vendor_id: VENDOR,
@@ -164,6 +167,19 @@ describe('acceptAndAssignResources', () => {
     assignmentRow = { ...assignmentRow, status: 'accepted' }
     pickupDatetime = new Date(Date.now() - 3600_000).toISOString()
     await expect(acceptAndAssignResources(ASSIGNMENT, 'drv-1', 'veh-1', 3)).resolves.toMatchObject({ success: true })
+  })
+
+  // Vendor audit #9: an assign dialog opened before the driver was deleted or terminated
+  // could still put that driver on a trip.
+  it.each([
+    ['deleted', { is_active: false, employment_status: 'terminated' }],
+    ['terminated', { is_active: true, employment_status: 'terminated' }],
+  ])('refuses a %s driver and writes nothing', async (_label, override) => {
+    driverOverride = override
+    await expect(acceptAndAssignResources(ASSIGNMENT, 'drv-1', 'veh-1', 3)).rejects.toThrow(
+      /no longer active/i
+    )
+    expect(assignmentWrites(adminCalls)).toEqual([])
   })
 
   it('refuses, and reserves nothing, when the row closed after the check', async () => {

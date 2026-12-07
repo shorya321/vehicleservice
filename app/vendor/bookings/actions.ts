@@ -485,7 +485,7 @@ export async function acceptAndAssignResources(
   // Verify driver belongs to vendor
   const { data: driverCheck, error: driverError } = await supabase
     .from('vendor_drivers')
-    .select('id, vendor_id, first_name, last_name, email, phone')
+    .select('id, vendor_id, first_name, last_name, email, phone, is_active, employment_status')
     .eq('id', driverId)
     .single()
 
@@ -505,6 +505,12 @@ export async function acceptAndAssignResources(
       currentVendorId: vendorApp.id
     })
     throw new Error('Selected driver does not belong to your vendor account')
+  }
+
+  // A driver deleted (soft: is_active false) or terminated after this dialog opened must not
+  // be put on a trip (vendor audit #9). The list only offers active drivers; this is the stale-tab case.
+  if (driverCheck.is_active === false || driverCheck.employment_status === 'terminated') {
+    throw new Error('The selected driver is no longer active. Choose another driver.')
   }
 
   // Verify vehicle belongs to vendor
@@ -1042,7 +1048,10 @@ export async function checkResourceAvailabilityForBooking(
   // it needs wording of its own that points at the page where it is switched back.
   const driversWithAvailability = (drivers || []).map((driver) => {
     const conflicts = conflictsByResource.get(driver.id) ?? []
-    const flaggedOff = !driver.is_available
+    // A terminated driver is never offered, even if the edit form left them flagged
+    // available: acceptAndAssignResources refuses them (vendor audit #9).
+    const terminated = driver.employment_status === 'terminated'
+    const flaggedOff = !driver.is_available || terminated
 
     return {
       ...driver,
@@ -1050,7 +1059,11 @@ export async function checkResourceAvailabilityForBooking(
         // Flag first, exactly as before: a driver not flagged available is never offered.
         available: flaggedOff ? false : conflicts.length === 0,
         conflicts,
-        unavailableReason: flaggedOff ? 'Marked unavailable on the Drivers page' : null,
+        unavailableReason: terminated
+          ? 'Terminated on the Drivers page'
+          : flaggedOff
+            ? 'Marked unavailable on the Drivers page'
+            : null,
       },
     }
   })
