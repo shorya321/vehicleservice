@@ -34,7 +34,11 @@ import {
   loadBookingCreatorById,
 } from '@/lib/business/email/recipients'
 import { toBookingTz, getBookingTimezone, formatBookingDateTime } from '@/lib/utils/timezone'
-import { BOOKING_STATUSES_CLOSED_TO_COMPLETION, pickupTimeReached } from '@/lib/vendor/bookings/completion'
+import {
+  BOOKING_STATUSES_CLOSED_TO_COMPLETION,
+  OFFER_EXPIRED_MESSAGE,
+  pickupTimeReached,
+} from '@/lib/vendor/bookings/completion'
 import { tripAssignmentLabel } from '@/lib/trips/display'
 import { isVendorSuspended, SUSPENDED_VENDOR_MESSAGE } from '@/lib/vendor/suspension'
 
@@ -560,6 +564,14 @@ export async function acceptAndAssignResources(
     throw new Error(
       `This booking is no longer open (${assignmentCheck.status}). Refresh your bookings list.`
     )
+  }
+
+  // An offer can be accepted only before its pickup (vendor audit #8). Accepting later emailed
+  // the customer and driver about a trip already over, held resources in the past, and the
+  // auto-complete job then recorded it as fulfilled. Change Assignment on a trip the vendor
+  // already accepted stays allowed: swapping a driver on the day is legitimate.
+  if (assignmentCheck.status === 'pending' && pickupTimeReached(booking.pickupDatetime, Date.now())) {
+    throw new Error(OFFER_EXPIRED_MESSAGE)
   }
 
   console.log('Assignment validation successful:', {

@@ -348,7 +348,9 @@ export function BookingsTable({ bookings }: BookingsTableProps) {
                         
                         {assignment.status === 'pending' && (
                           <>
-                            {!suspension && (
+                            {/* After pickup the offer can only be rejected: the server refuses
+                                acceptance (vendor audit #8), so the menu does not offer it. */}
+                            {!suspension && !assignment.pickup_time_reached && (
                             <DropdownMenuItem
                               onClick={() => setAssignModalData({
                                 assignmentId: assignment.id,
@@ -358,6 +360,12 @@ export function BookingsTable({ bookings }: BookingsTableProps) {
                               <UserCheck className="mr-2 h-4 w-4" />
                               Accept & Assign
                             </DropdownMenuItem>
+                            )}
+                            {!suspension && assignment.pickup_time_reached && (
+                              <DropdownMenuItem disabled>
+                                <UserCheck className="mr-2 h-4 w-4" />
+                                Accept (pickup time passed)
+                              </DropdownMenuItem>
                             )}
                             <DropdownMenuItem
                               className="text-destructive"

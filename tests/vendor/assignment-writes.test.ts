@@ -19,6 +19,8 @@ let adminCalls: FakeQuery[]
 let assignmentRow: Record<string, unknown>
 /** Rows the admin client reports as changed by an assignment update. */
 let updatedRows: Array<{ id: string }>
+/** Pickup of the booking behind the assignment. Far future by default, so the clock never matters. */
+let pickupDatetime: string
 
 function respond(q: FakeQuery): { data: unknown; error: unknown } {
   if (q.table === 'vendor_applications') return { data: { id: VENDOR, business_name: 'Anshul' }, error: null }
@@ -44,7 +46,7 @@ jest.mock('@/lib/bookings/unified-service', () => ({
   getBookingFromAssignment: async () => ({
     id: 'booking-1',
     bookingType: 'customer',
-    pickupDatetime: '2027-01-10T06:00:00Z',
+    pickupDatetime,
     durationHours: null,
     customerEmail: null,
   }),
@@ -95,6 +97,7 @@ beforeEach(() => {
   userCalls = []
   adminCalls = []
   updatedRows = [{ id: ASSIGNMENT }]
+  pickupDatetime = '2099-01-10T06:00:00Z'
   assignmentRow = {
     id: ASSIGNMENT,
     vendor_id: VENDOR,
@@ -124,6 +127,42 @@ describe('acceptAndAssignResources', () => {
 
   it('still lets Change Assignment re-run on an accepted booking', async () => {
     assignmentRow = { ...assignmentRow, status: 'accepted' }
+    await expect(acceptAndAssignResources(ASSIGNMENT, 'drv-1', 'veh-1', 3)).resolves.toMatchObject({ success: true })
+  })
+
+  // Vendor audit 2026-12-04 #8: an offer whose pickup has passed was still acceptable. The
+  // acceptance emailed the customer and driver about a trip already over, held resources in
+  // the past, and the hourly auto-complete job then booked it as a fulfilled trip.
+  it('refuses a pending offer once its pickup time has passed, and writes nothing', async () => {
+    const { AvailabilityService } = jest.requireMock('@/lib/availability/service')
+    const { sendBookingDriverAssignedEmail } = jest.requireMock('@/lib/email/services/booking-emails')
+    AvailabilityService.createSchedule.mockClear()
+    sendBookingDriverAssignedEmail.mockClear()
+    pickupDatetime = new Date(Date.now() - 3 * 24 * 3600_000).toISOString()
+
+    await expect(acceptAndAssignResources(ASSIGNMENT, 'drv-1', 'veh-1', 3)).rejects.toThrow(
+      /pickup time has passed/i
+    )
+    expect(assignmentWrites(adminCalls)).toEqual([])
+    expect(AvailabilityService.createSchedule).not.toHaveBeenCalled()
+    expect(sendBookingDriverAssignedEmail).not.toHaveBeenCalled()
+  })
+
+  it('refuses a pending offer exactly at its pickup time', async () => {
+    pickupDatetime = new Date(Date.now() - 1000).toISOString()
+    await expect(acceptAndAssignResources(ASSIGNMENT, 'drv-1', 'veh-1', 3)).rejects.toThrow(
+      /pickup time has passed/i
+    )
+  })
+
+  it('still accepts a pending offer whose pickup is a minute away', async () => {
+    pickupDatetime = new Date(Date.now() + 60_000).toISOString()
+    await expect(acceptAndAssignResources(ASSIGNMENT, 'drv-1', 'veh-1', 3)).resolves.toMatchObject({ success: true })
+  })
+
+  it('still lets Change Assignment swap the driver on an accepted trip after pickup', async () => {
+    assignmentRow = { ...assignmentRow, status: 'accepted' }
+    pickupDatetime = new Date(Date.now() - 3600_000).toISOString()
     await expect(acceptAndAssignResources(ASSIGNMENT, 'drv-1', 'veh-1', 3)).resolves.toMatchObject({ success: true })
   })
 

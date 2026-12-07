@@ -16,6 +16,14 @@ export function pickupTimeReached(pickupDatetime: string | null | undefined, now
   return pickup <= now
 }
 
+/**
+ * Shown when a vendor tries to accept an offer after its pickup time (vendor audit #8). The
+ * same `pickupTimeReached` rule decides it, so an offer is open exactly until Mark Completed
+ * becomes possible.
+ */
+export const OFFER_EXPIRED_MESSAGE =
+  "This trip's pickup time has passed, so it can no longer be accepted. You can reject it, or contact the admin team."
+
 /** Booking states a vendor must never overwrite with completed. Refund needs `cancelled`. */
 export const BOOKING_STATUSES_CLOSED_TO_COMPLETION = ['cancelled', 'refunded'] as const
 

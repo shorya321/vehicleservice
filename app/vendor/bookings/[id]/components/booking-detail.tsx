@@ -473,6 +473,12 @@ export function BookingDetail({ booking }: BookingDetailProps) {
                     <p className="text-sm text-destructive">
                       Your account is suspended, so you cannot accept new bookings.
                     </p>
+                  ) : booking.pickupTimeReached ? (
+                    // The server refuses acceptance after pickup (vendor audit #8).
+                    <p className="text-sm text-muted-foreground">
+                      The pickup time has passed, so this offer can no longer be accepted.
+                      You can reject it, or contact the admin team.
+                    </p>
                   ) : (
                     <Button className="w-full" onClick={() => setShowAssign(true)}>
                       <UserCheck className="mr-2 h-4 w-4" />

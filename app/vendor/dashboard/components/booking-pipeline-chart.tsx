@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 import { ListChecks, ArrowRight, ChevronRight } from 'lucide-react'
-import type { BookingPipeline } from '../actions'
+import type { BookingPipeline } from '@/lib/vendor/dashboard/metrics'
 import { PipelineDonutLoader } from './pipeline-donut-loader'
 
 interface BookingPipelineChartProps {
@@ -22,7 +22,8 @@ interface Segment {
   /**
    * `booking_assignments.status` the bookings list filters by. Cancelled has
    * none: it also counts `rejected`, which that filter cannot show, so a link
-   * would open a list that disagrees with the number beside it.
+   * would open a list that disagrees with the number beside it. Expired has
+   * none for the same reason: the Pending filter also lists open offers.
    */
   status?: string
 }
@@ -36,6 +37,8 @@ function percent(value: number, total: number): string {
 export function BookingPipelineChart({ data }: BookingPipelineChartProps) {
   const segments: Segment[] = [
     { key: 'pending', label: 'Pending', value: data.pending, color: '#f59e0b', dot: 'bg-amber-500', text: 'text-amber-700 dark:text-amber-400', status: 'pending' },
+    // Offers whose pickup passed before anyone accepted them: they can only be rejected.
+    { key: 'expired', label: 'Expired', value: data.expired, color: '#94a3b8', dot: 'bg-slate-400', text: 'text-slate-600 dark:text-slate-400' },
     { key: 'upcoming', label: 'Upcoming', value: data.upcoming, color: '#0ea5e9', dot: 'bg-sky-500', text: 'text-sky-700 dark:text-sky-400', status: 'accepted' },
     { key: 'completed', label: 'Completed', value: data.completed, color: '#10b981', dot: 'bg-emerald-500', text: 'text-emerald-700 dark:text-emerald-400', status: 'completed' },
     { key: 'cancelled', label: 'Cancelled', value: data.cancelled, color: '#f43f5e', dot: 'bg-rose-500', text: 'text-rose-600 dark:text-rose-400' },

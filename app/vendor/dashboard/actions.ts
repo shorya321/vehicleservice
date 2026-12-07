@@ -4,13 +4,10 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import {
   bookingToday,
-  bookingWallClockToUtc,
-  formatBookingDate,
   getBookingTimezone,
   startOfBookingMonthUtc,
 } from '@/lib/utils/timezone'
 import {
-  addMonths,
   resolveRevenueRange,
   buildBuckets,
   toUtcBounds,
@@ -19,6 +16,14 @@ import {
   presetForPeriod,
   type RevenueRangeInput,
 } from '@/lib/dashboard/revenue-range'
+import {
+  activityTypeForNotification,
+  buildBookingPipeline,
+  driverCompletionRate,
+  newestFirst,
+  type ActivityType,
+  type BookingPipeline,
+} from '@/lib/vendor/dashboard/metrics'
 
 /** Truthy ids only, typed as strings for `.in()`. */
 function ids(values: (string | null)[]): string[] {
@@ -50,7 +55,7 @@ export interface BusinessActivity {
   action: string
   details: string
   time: string
-  type: 'update' | 'team' | 'security' | 'vehicle' | 'driver' | 'milestone'
+  type: ActivityType
 }
 
 export async function getVendorDashboardStats(): Promise<VendorDashboardStats> {
@@ -192,7 +197,8 @@ export async function getRecentBusinessActivities(): Promise<BusinessActivity[]>
     return []
   }
 
-  const activities: BusinessActivity[] = []
+  // `at` is kept until the end so the list can be ordered by real time, then formatted.
+  const activities: Array<Omit<BusinessActivity, 'time'> & { at: string }> = []
 
   // Get recent notifications (if vendor has any)
   const { data: notifications } = await supabase
@@ -208,8 +214,8 @@ export async function getRecentBusinessActivities(): Promise<BusinessActivity[]>
         id: n.id,
         action: n.title,
         details: n.message,
-        time: formatTimeAgo(new Date(n.created_at ?? 0)),
-        type: n.type as any || 'update'
+        at: n.created_at ?? new Date(0).toISOString(),
+        type: activityTypeForNotification(n.type),
       })
     })
   }
@@ -232,7 +238,7 @@ export async function getRecentBusinessActivities(): Promise<BusinessActivity[]>
         id: v.id,
         action: 'New vehicle added',
         details: `${v.make} ${v.model} added to fleet`,
-        time: formatTimeAgo(new Date(v.created_at)),
+        at: v.created_at,
         type: 'vehicle'
       })
     })
@@ -253,7 +259,7 @@ export async function getRecentBusinessActivities(): Promise<BusinessActivity[]>
         id: d.id,
         action: 'New driver added',
         details: `${d.first_name} ${d.last_name} joined the team`,
-        time: formatTimeAgo(new Date(d.created_at ?? 0)),
+        at: d.created_at ?? new Date(0).toISOString(),
         type: 'driver'
       })
     })
@@ -275,18 +281,16 @@ export async function getRecentBusinessActivities(): Promise<BusinessActivity[]>
       id: 'weekly-milestone',
       action: 'Weekly bookings completed',
       details: `${weeklyCompletions} booking${weeklyCompletions > 1 ? 's' : ''} completed this week`,
-      time: formatTimeAgo(startOfWeek),
+      at: startOfWeek.toISOString(),
       type: 'milestone'
     })
   }
 
-  // Sort by most recent first and limit to 5
-  return activities
-    .sort((a, b) => {
-      // This is a simplified sort - in production you'd want to parse the time strings
-      return 0
-    })
+  // Newest first, then the five most recent. The old comparator returned 0, so the list
+  // came out in query order (notifications, vehicles, drivers) whatever their dates.
+  return newestFirst(activities)
     .slice(0, 5)
+    .map(({ at, ...activity }) => ({ ...activity, time: formatTimeAgo(new Date(at)) }))
 }
 
 function formatTimeAgo(date: Date): string {
@@ -303,16 +307,6 @@ function formatTimeAgo(date: Date): string {
   } else {
     return `${diffDays} day${diffDays !== 1 ? 's' : ''} ago`
   }
-}
-
-export interface RevenueData {
-  month: string
-  revenue: number
-}
-
-export interface BookingData {
-  month: string
-  bookings: number
 }
 
 export interface DriverPerformanceData {
@@ -421,20 +415,14 @@ export async function getVendorRevenueTrend(
   }))
 }
 
-export interface BookingPipeline {
-  pending: number
-  upcoming: number
-  completed: number
-  cancelled: number
-}
-
 /**
  * Current distribution of the vendor's assigned jobs by status. The vendor's
  * real workflow (accept → dispatch → complete). `pending` is the actionable
- * queue; `rejected` is folded into `cancelled` as terminal noise.
+ * queue; an offer whose pickup has passed is `expired` (it can only be rejected);
+ * `rejected` is folded into `cancelled` as terminal noise.
  */
 export async function getVendorBookingPipeline(): Promise<BookingPipeline> {
-  const empty: BookingPipeline = { pending: 0, upcoming: 0, completed: 0, cancelled: 0 }
+  const empty: BookingPipeline = { pending: 0, expired: 0, upcoming: 0, completed: 0, cancelled: 0 }
 
   const supabase = await createClient()
   const adminClient = createAdminClient()
@@ -456,36 +444,57 @@ export async function getVendorBookingPipeline(): Promise<BookingPipeline> {
     return empty
   }
 
-  const { data: assignments } = await adminClient
+  const { data: assignments, error } = await adminClient
     .from('booking_assignments')
-    .select('status')
+    .select('status, booking_id, business_booking_id')
     .eq('vendor_id', vendorApp.id)
 
-  const pipeline: BookingPipeline = { ...empty }
-  for (const a of assignments ?? []) {
-    switch (a.status) {
-      case 'pending':
-        pipeline.pending += 1
-        break
-      case 'accepted':
-        pipeline.upcoming += 1
-        break
-      case 'completed':
-        pipeline.completed += 1
-        break
-      case 'cancelled':
-      case 'rejected':
-        pipeline.cancelled += 1
-        break
-    }
+  if (error) {
+    console.error('Vendor pipeline: assignments query failed', error)
+    return empty
   }
 
-  return pipeline
+  const rows = assignments ?? []
+
+  // Only a pending offer needs its pickup time, to tell open from expired.
+  const pending = rows.filter((a) => a.status === 'pending')
+  const pickups = new Map<string, string>()
+  const customerIds = ids(pending.map((a) => a.booking_id))
+  const businessIds = ids(pending.map((a) => a.business_booking_id))
+
+  if (customerIds.length > 0) {
+    const { data, error: pickupError } = await adminClient
+      .from('bookings')
+      .select('id, pickup_datetime')
+      .in('id', customerIds)
+    if (pickupError) console.error('Vendor pipeline: bookings pickup query failed', pickupError)
+    for (const b of data ?? []) pickups.set(b.id, b.pickup_datetime)
+  }
+  if (businessIds.length > 0) {
+    const { data, error: pickupError } = await adminClient
+      .from('business_bookings')
+      .select('id, pickup_datetime')
+      .in('id', businessIds)
+    if (pickupError) console.error('Vendor pipeline: business_bookings pickup query failed', pickupError)
+    for (const b of data ?? []) pickups.set(b.id, b.pickup_datetime)
+  }
+
+  return buildBookingPipeline(
+    rows.map((a) => ({
+      status: a.status,
+      // Unknown pickup counts as reached, the same as acceptAndAssignResources.
+      pickupDatetime: pickups.get(a.booking_id ?? a.business_booking_id ?? '') ?? null,
+    })),
+    Date.now()
+  )
 }
 
+/**
+ * Driver performance for the dashboard. It used to also build six months of revenue and
+ * booking counts (up to 18 queries) that no page displayed; the revenue chart has its own
+ * action, getVendorRevenueTrend.
+ */
 export async function getAnalyticsData(): Promise<{
-  revenueData: RevenueData[]
-  bookingData: BookingData[]
   driverPerformance: DriverPerformanceData[]
 }> {
   const supabase = await createClient()
@@ -494,7 +503,7 @@ export async function getAnalyticsData(): Promise<{
   // Get current user
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) {
-    return { revenueData: [], bookingData: [], driverPerformance: [] }
+    return { driverPerformance: [] }
   }
 
   // Get vendor application
@@ -505,85 +514,7 @@ export async function getAnalyticsData(): Promise<{
     .single()
 
   if (!vendorApp) {
-    return { revenueData: [], bookingData: [], driverPerformance: [] }
-  }
-
-  // Calculate the last 6 Dubai months.
-  // Built from local Date constructors this produced server-local month edges,
-  // and the `end` was the last second of the month rather than a half-open
-  // bound, so anything in that final second fell out of every bucket.
-  const monthsData: { start: Date; end: Date; label: string }[] = []
-  const firstOfThisMonth = `${bookingToday().slice(0, 7)}-01`
-  for (let i = 5; i >= 0; i--) {
-    const startDay = addMonths(firstOfThisMonth, -i)
-    const nextMonthDay = addMonths(firstOfThisMonth, -i + 1)
-    monthsData.push({
-      start: bookingWallClockToUtc(startDay, '00:00'),
-      // Exclusive: the start of the following month.
-      end: bookingWallClockToUtc(nextMonthDay, '00:00'),
-      // Midday so the label cannot land on the wrong side of a boundary.
-      label: formatBookingDate(bookingWallClockToUtc(startDay, '12:00'), 'MMM yy'),
-    })
-  }
-
-  // Fetch revenue and booking data for last 6 months
-  const revenueData: RevenueData[] = []
-  const bookingData: BookingData[] = []
-
-  for (const month of monthsData) {
-    // Get completed assignments for this month
-    const { data: assignments } = await adminClient
-      .from('booking_assignments')
-      .select('booking_id, business_booking_id')
-      .eq('vendor_id', vendorApp.id)
-      .eq('status', 'completed')
-      .gte('completed_at', month.start.toISOString())
-      // `end` is the start of the next month, so this must be exclusive.
-      .lt('completed_at', month.end.toISOString())
-
-    let monthRevenue = 0
-    let monthBookings = 0
-
-    if (assignments && assignments.length > 0) {
-      monthBookings = assignments.length
-
-      // Get customer booking totals
-      const customerBookingIds = ids(assignments.map(a => a.booking_id))
-
-      const businessBookingIds = ids(assignments.map(a => a.business_booking_id))
-
-      if (customerBookingIds.length > 0) {
-        const { data: customerBookings } = await adminClient
-          .from('bookings')
-          .select('total_price')
-          .in('id', customerBookingIds)
-
-        if (customerBookings) {
-          monthRevenue += customerBookings.reduce((sum, b) => sum + Number(b.total_price || 0), 0)
-        }
-      }
-
-      if (businessBookingIds.length > 0) {
-        const { data: businessBookings } = await adminClient
-          .from('business_bookings')
-          .select('total_price')
-          .in('id', businessBookingIds)
-
-        if (businessBookings) {
-          monthRevenue += businessBookings.reduce((sum, b) => sum + Number(b.total_price || 0), 0)
-        }
-      }
-    }
-
-    revenueData.push({
-      month: month.label,
-      revenue: Math.round(monthRevenue * 100) / 100
-    })
-
-    bookingData.push({
-      month: month.label,
-      bookings: monthBookings
-    })
+    return { driverPerformance: [] }
   }
 
   // Get driver performance data
@@ -604,9 +535,9 @@ export async function getAnalyticsData(): Promise<{
         .eq('vendor_id', vendorApp.id)
         .eq('driver_id', driver.id)
 
-      const totalAssignments = allAssignments?.length || 0
       const completedAssignments = allAssignments?.filter(a => a.status === 'completed') || []
-      const completionRate = totalAssignments > 0 ? (completedAssignments.length / totalAssignments) * 100 : 0
+      // Finished trips only: upcoming accepted trips are not failures (vendor audit #8).
+      const completionRate = driverCompletionRate((allAssignments ?? []).map(a => a.status))
 
       // Get ratings for completed bookings
       const bookingIds = ids(completedAssignments.map(a => a.booking_id))
@@ -645,9 +576,5 @@ export async function getAnalyticsData(): Promise<{
     driverPerformance.splice(5)
   }
 
-  return {
-    revenueData,
-    bookingData,
-    driverPerformance
-  }
+  return { driverPerformance }
 }

@@ -51,6 +51,9 @@ export default async function VendorBookingsPage({ searchParams }: VendorBooking
   const stats = {
     total: bookings.length,
     pending: bookings.filter(b => b.status === 'pending').length,
+    // Pending offers past pickup can only be rejected (vendor audit #8), so they are not
+    // "action required". Same server-stamped flag the Accept button uses.
+    expired: bookings.filter(b => b.status === 'pending' && b.pickup_time_reached).length,
     accepted: bookings.filter(b => b.status === 'accepted').length,
     completed: bookings.filter(b => b.status === 'completed').length,
     today: bookings.filter(b => {
@@ -103,7 +106,7 @@ export default async function VendorBookingsPage({ searchParams }: VendorBooking
                 <div className="flex items-baseline gap-2 mb-1">
                   <span className="text-2xl sm:text-3xl font-bold tracking-tight text-amber-700 dark:text-amber-400">{stats.pending}</span>
                 </div>
-                <p className="text-xs text-muted-foreground">{stats.pending > 0 ? 'Action required' : 'No pending'}</p>
+                <p className="text-xs text-muted-foreground">{pendingCaption(stats.pending, stats.expired)}</p>
               </CardContent>
             </Card>
           </AnimatedCard>
@@ -193,4 +196,13 @@ export default async function VendorBookingsPage({ searchParams }: VendorBooking
         </Card>
     </div>
   )
+}
+
+/** Caption under the Pending count. Expired offers are pending but cannot be accepted. */
+function pendingCaption(pending: number, expired: number): string {
+  const open = pending - expired
+  if (open > 0 && expired > 0) return `Action required, ${expired} expired`
+  if (open > 0) return 'Action required'
+  if (expired > 0) return `${expired} expired (pickup passed)`
+  return 'No pending'
 }
