@@ -42,6 +42,7 @@ import {
 import { tripAssignmentLabel } from '@/lib/trips/display'
 import { isVendorSuspended, SUSPENDED_VENDOR_MESSAGE } from '@/lib/vendor/suspension'
 import { VendorActionError, runVendorAction } from '@/lib/vendor/action-result'
+import { parseFilterDay, pickupInFilterDays } from '@/lib/vendor/date-windows'
 
 /**
  * Loads everything a business-booking notification needs, or null when the booking is
@@ -376,19 +377,15 @@ export async function getVendorAssignedBookings(filters?: BookingFilters) {
     )
   }
 
-  // Apply date range filter (pickup_datetime)
-  if (filters?.startDate) {
-    const startDate = new Date(filters.startDate)
-    filteredBookings = filteredBookings.filter(b =>
-      new Date(b.booking.pickup_datetime) >= startDate
-    )
+  // Date range filter on pickup, as whole Dubai days (vendor audit #12). It used to cut the
+  // end day with setHours on the server's UTC clock, which ended "today" at 03:59 Dubai.
+  const filterDays = {
+    startDay: parseFilterDay(filters?.startDate),
+    endDay: parseFilterDay(filters?.endDate),
   }
-
-  if (filters?.endDate) {
-    const endDate = new Date(filters.endDate)
-    endDate.setHours(23, 59, 59, 999) // End of day
+  if (filterDays.startDay || filterDays.endDay) {
     filteredBookings = filteredBookings.filter(b =>
-      new Date(b.booking.pickup_datetime) <= endDate
+      pickupInFilterDays(b.booking.pickup_datetime, filterDays)
     )
   }
 

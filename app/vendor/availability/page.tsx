@@ -1,6 +1,7 @@
 import { Metadata } from 'next'
 import { requireVendor } from '@/lib/auth/user-actions'
 import { getVendorCalendarEvents, getVendorResources } from './actions'
+import { bookingMonthWindowUtc } from '@/lib/vendor/date-windows'
 import { AvailabilityCalendar } from './components/availability-calendar'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Breadcrumb } from '@/components/ui/breadcrumb'
@@ -14,12 +15,12 @@ export default async function VendorAvailabilityPage() {
   await requireVendor()
 
   // Get initial data
-  const now = new Date()
-  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1)
-  const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0)
+  // The current Dubai month, last day included. Built on the server's UTC clock it began at
+  // 04:00 on the 1st and ended at the start of the last day (vendor audit #12).
+  const month = bookingMonthWindowUtc()
 
   const [events, resources] = await Promise.all([
-    getVendorCalendarEvents(startOfMonth.toISOString(), endOfMonth.toISOString()),
+    getVendorCalendarEvents(month.start.toISOString(), month.end.toISOString()),
     getVendorResources()
   ])
 

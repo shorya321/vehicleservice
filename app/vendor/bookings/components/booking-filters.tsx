@@ -14,6 +14,8 @@ import {
 } from '@/components/ui/select'
 import { FormDatePicker } from '@/components/ui/form-date-picker'
 import { Search, X } from 'lucide-react'
+import { format } from 'date-fns'
+import { filterDayToCalendarDate, parseFilterDay } from '@/lib/vendor/date-windows'
 
 export function BookingFilters() {
   const router = useRouter()
@@ -23,11 +25,12 @@ export function BookingFilters() {
   const [search, setSearch] = useState(searchParams.get('search') || '')
   const [status, setStatus] = useState(searchParams.get('status') || 'all')
   const [sortBy, setSortBy] = useState(searchParams.get('sortBy') || 'newest')
+  // The URL holds Dubai calendar days; the picker wants local midnight of the same day.
   const [startDate, setStartDate] = useState<Date | undefined>(
-    searchParams.get('startDate') ? new Date(searchParams.get('startDate')!) : undefined
+    filterDayToCalendarDate(parseFilterDay(searchParams.get('startDate')))
   )
   const [endDate, setEndDate] = useState<Date | undefined>(
-    searchParams.get('endDate') ? new Date(searchParams.get('endDate')!) : undefined
+    filterDayToCalendarDate(parseFilterDay(searchParams.get('endDate')))
   )
 
   const handleApplyFilters = () => {
@@ -36,8 +39,10 @@ export function BookingFilters() {
     if (search) params.set('search', search)
     if (status !== 'all') params.set('status', status)
     if (sortBy !== 'newest') params.set('sortBy', sortBy)
-    if (startDate) params.set('startDate', startDate.toISOString())
-    if (endDate) params.set('endDate', endDate.toISOString())
+    // Plain calendar days. An ISO instant here would be the viewer's local midnight,
+    // which the server then read on its own clock (vendor audit #12).
+    if (startDate) params.set('startDate', format(startDate, 'yyyy-MM-dd'))
+    if (endDate) params.set('endDate', format(endDate, 'yyyy-MM-dd'))
 
     startTransition(() => {
       router.push(`/vendor/bookings?${params.toString()}`)
