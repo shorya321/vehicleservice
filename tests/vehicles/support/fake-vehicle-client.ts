@@ -48,6 +48,10 @@ export function makeFakeClient(respond: Respond, calls: FakeQuery[], userId = 'u
           query.filters.push(['eq', col, val])
           return builder
         },
+        neq(col: string, val: unknown) {
+          query.filters.push(['neq', col, val])
+          return builder
+        },
         in(col: string, val: unknown) {
           query.filters.push(['in', col, val])
           return builder

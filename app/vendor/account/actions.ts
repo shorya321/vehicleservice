@@ -5,6 +5,15 @@ import { createClient } from "@/lib/supabase/server"
 import { revalidatePath } from "next/cache"
 import { phoneField, toStoredPhone } from "@/lib/validation/phone"
 import * as z from "zod"
+import {
+  AVATAR_BUCKET,
+  AVATAR_EXTENSIONS,
+  AVATAR_SIZE_ERROR,
+  AVATAR_TYPE_ERROR,
+  MAX_AVATAR_BYTES,
+  newAvatarPath,
+  ownAvatarPath,
+} from "@/lib/storage/avatar"
 
 // Matches passwordFormSchema in account-form.tsx. Not exported: a "use server"
 // file may only export async functions.
@@ -64,12 +73,18 @@ export async function updateProfile(
   }
 }
 
+/**
+ * Replaces the signed-in vendor's avatar (vendor audit 2026-12-04, #10). The new photo is
+ * uploaded and the profile pointed at it before the old one is deleted, so a refused
+ * upload never leaves the profile pointing at a file that is gone. Only the vendor's own
+ * avatar file is ever deleted.
+ */
 export async function uploadAvatar(
   userId: string,
   formData: FormData
 ): Promise<{ error?: string }> {
   const supabase = await createClient()
-  
+
   try {
     // Verify the user is updating their own profile
     const { data: { user } } = await supabase.auth.getUser()
@@ -77,41 +92,32 @@ export async function uploadAvatar(
       return { error: "Unauthorized" }
     }
 
-    const file = formData.get('file') as File
-    if (!file) {
+    const file = formData.get('file')
+    if (!(file instanceof File)) {
       return { error: 'No file provided' }
     }
 
-    // Delete old avatar if exists
+    const extension = AVATAR_EXTENSIONS[file.type]
+    if (!extension) {
+      return { error: AVATAR_TYPE_ERROR }
+    }
+    if (file.size > MAX_AVATAR_BYTES) {
+      return { error: AVATAR_SIZE_ERROR }
+    }
+
     const { data: profile } = await supabase
       .from('profiles')
       .select('avatar_url')
-      .eq('id', userId)
+      .eq('id', user.id)
       .single()
+    const oldPath = ownAvatarPath(profile?.avatar_url, user.id)
 
-    if (profile?.avatar_url) {
-      // Extract file path from URL
-      const url = new URL(profile.avatar_url)
-      const pathParts = url.pathname.split('/')
-      const bucketIndex = pathParts.indexOf('user-uploads')
-      if (bucketIndex !== -1 && bucketIndex < pathParts.length - 1) {
-        const filePath = pathParts.slice(bucketIndex + 1).join('/')
-        await supabase.storage
-          .from('user-uploads')
-          .remove([filePath])
-      }
-    }
-
-    // Generate unique filename
-    const fileExt = file.name.split('.').pop()
-    const fileName = `${userId}-${Date.now()}.${fileExt}`
-    const filePath = `avatars/${fileName}`
-
-    // Upload to Supabase Storage
+    const filePath = newAvatarPath(user.id, extension)
     const { error: uploadError } = await supabase.storage
-      .from('user-uploads')
+      .from(AVATAR_BUCKET)
       .upload(filePath, file, {
         cacheControl: '3600',
+        contentType: file.type,
         upsert: false
       })
 
@@ -120,27 +126,29 @@ export async function uploadAvatar(
       return { error: 'Failed to upload file' }
     }
 
-    // Get public URL
     const { data: { publicUrl } } = supabase.storage
-      .from('user-uploads')
+      .from(AVATAR_BUCKET)
       .getPublicUrl(filePath)
 
-    // Update user profile with new avatar URL
     const { error: updateError } = await supabase
       .from('profiles')
-      .update({ 
+      .update({
         avatar_url: publicUrl,
         updated_at: new Date().toISOString()
       })
-      .eq('id', userId)
+      .eq('id', user.id)
 
     if (updateError) {
-      // Try to delete uploaded file
-      await supabase.storage
-        .from('user-uploads')
-        .remove([filePath])
-      
+      console.error('Avatar profile update error:', updateError)
+      // The profile still points at the old photo; drop only the new upload.
+      await supabase.storage.from(AVATAR_BUCKET).remove([filePath])
       return { error: 'Failed to update profile' }
+    }
+
+    // Best-effort: the profile already shows the new photo.
+    if (oldPath && oldPath !== filePath) {
+      const { error: removeError } = await supabase.storage.from(AVATAR_BUCKET).remove([oldPath])
+      if (removeError) console.error('Old avatar not removed:', removeError)
     }
 
     revalidatePath('/vendor/account')

@@ -16,42 +16,23 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { VendorProfileFormData } from "@/lib/types/vendor-application"
 import { countries } from "@/lib/constants/countries"
 import { saveBusinessProfile } from "../actions"
+import { businessProfileSchema } from "@/lib/vendor/profile/schema"
 import { Loader2, Save, Upload, FileText, CreditCard } from "lucide-react"
 import { FormDatePicker } from "@/components/ui/form-date-picker"
 import { parseISO } from "date-fns"
 import { format } from "date-fns"
 
-const businessSchema = z.object({
-  business_name: z.string().min(2, "Business name must be at least 2 characters"),
-  // Required here too, so an approved vendor cannot blank the address the platform
-  // reaches them on after clearing the same requirement at application time.
-  business_email: z.string().email("Invalid email address"),
-  business_phone: z.string().min(6, "Please enter a valid phone number"),
-  business_address: z.string().optional(),
-  business_city: z.string().optional(),
-  business_country_code: z.string().default("AE"),
-  business_description: z.string().optional(),
-  registration_number: z.string().min(1, "Registration number is required"),
-  // Documents
-  trade_license_number: z.string().optional(),
-  trade_license_expiry: z.string().optional(),
-  insurance_policy_number: z.string().optional(),
-  insurance_expiry: z.string().optional(),
-  // Banking details
-  bank_name: z.string().optional(),
-  account_holder_name: z.string().optional(),
-  account_number: z.string().optional(),
-  iban: z.string().optional(),
-  swift_code: z.string().optional(),
-})
+const businessSchema = businessProfileSchema
 
 interface BusinessProfileFormProps {
   vendorId: string
   initialData: any | null
   isApproved?: boolean
+  /** Settings > General support address; the admin team handles locked-profile changes. */
+  supportEmail?: string | null
 }
 
-export function BusinessProfileForm({ vendorId, initialData, isApproved = false }: BusinessProfileFormProps) {
+export function BusinessProfileForm({ vendorId, initialData, isApproved = false, supportEmail = null }: BusinessProfileFormProps) {
   const router = useRouter()
   const [isLoading, setIsLoading] = useState(false)
 
@@ -461,9 +442,15 @@ export function BusinessProfileForm({ vendorId, initialData, isApproved = false 
 
         <div className="flex justify-end">
           {isApproved ? (
-            <Button type="button" variant="outline" size="sm" onClick={() => window.location.href = 'mailto:support@vehicleservice.com?subject=Request to Update Business Profile'}>
-              Contact Admin to Update Profile
-            </Button>
+            supportEmail ? (
+              <Button asChild variant="outline" size="sm">
+                <a href={`mailto:${supportEmail}?subject=${encodeURIComponent('Request to Update Business Profile')}`}>
+                  Contact Admin to Update Profile
+                </a>
+              </Button>
+            ) : (
+              <p className="text-sm text-muted-foreground">Contact the admin team to update your profile.</p>
+            )
           ) : (
             <Button type="submit" size="sm" disabled={isLoading}>
               {isLoading ? (

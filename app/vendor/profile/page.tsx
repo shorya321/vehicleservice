@@ -3,17 +3,17 @@ import { createClient } from "@/lib/supabase/server"
 import { BusinessProfileForm } from "./components/business-profile-form"
 import { requireVendor } from "@/lib/auth/user-actions"
 import { Breadcrumb } from '@/components/ui/breadcrumb'
+import { getSiteSettings } from '@/lib/site-settings/server'
 
 export default async function VendorProfilePage() {
   const user = await requireVendor()
   const supabase = await createClient()
 
   // Get vendor application data (which serves as business profile)
-  const { data: vendorApplication } = await supabase
-    .from('vendor_applications')
-    .select('*')
-    .eq('user_id', user.id)
-    .single()
+  const [{ data: vendorApplication }, site] = await Promise.all([
+    supabase.from('vendor_applications').select('*').eq('user_id', user.id).single(),
+    getSiteSettings(),
+  ])
 
 
   return (
@@ -33,6 +33,7 @@ export default async function VendorProfilePage() {
         vendorId={user.id}
         initialData={vendorApplication}
         isApproved={vendorApplication?.status === 'approved'}
+        supportEmail={site.support_email || site.info_email || null}
       />
     </div>
   )

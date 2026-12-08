@@ -22,6 +22,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Upload, Loader2, Save, Shield, Bell, User as UserIcon } from "lucide-react"
 import { toast } from "sonner"
 import { updateProfile, uploadAvatar, updatePassword, getNotificationPreferences, updateNotificationPreferences } from "./actions"
+import { AVATAR_EXTENSIONS, AVATAR_TYPE_ERROR } from "@/lib/storage/avatar"
 import type { User } from "@/lib/types/user"
 import { Switch } from "@/components/ui/switch"
 import { phoneField } from "@/lib/validation/phone"
@@ -143,8 +144,9 @@ export function AccountForm({ user }: AccountFormProps) {
     const file = e.target.files?.[0]
     if (!file) return
 
-    if (!file.type.startsWith('image/')) {
-      toast.error('Please select an image file')
+    // Same rule as the server (lib/storage/avatar.ts): the bucket refuses other types.
+    if (!(file.type in AVATAR_EXTENSIONS)) {
+      toast.error(AVATAR_TYPE_ERROR)
       return
     }
 
@@ -229,7 +231,7 @@ export function AccountForm({ user }: AccountFormProps) {
                 <input
                   id="avatar-upload"
                   type="file"
-                  accept="image/*"
+                  accept={Object.keys(AVATAR_EXTENSIONS).join(",")}
                   className="hidden"
                   onChange={handleAvatarUpload}
                   disabled={uploadingAvatar}
