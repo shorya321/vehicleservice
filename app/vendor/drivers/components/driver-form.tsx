@@ -30,6 +30,7 @@ import { FormDatePicker } from '@/components/ui/form-date-picker'
 import { Switch } from '@/components/ui/switch'
 import { toast } from 'sonner'
 import { createDriver, updateDriver, VendorDriver } from '../actions'
+import { calendarDateFromDay } from '@/lib/vendor/date-windows'
 
 const formSchema = z.object({
   first_name: z.string().min(2, 'First name must be at least 2 characters'),
@@ -72,15 +73,18 @@ export function DriverForm({ driver, mode }: DriverFormProps) {
       phone: driver?.phone || '',
       email: driver?.email || '',
       license_number: driver?.license_number || '',
-      license_expiry: driver?.license_expiry ? new Date(driver.license_expiry) : undefined,
+      // Date-only columns: read as local midnight of the stored day. new Date('yyyy-MM-dd')
+      // is UTC midnight, which moved the day back west of Greenwich, and saving wrote that
+      // earlier day back (vendor audit #12).
+      license_expiry: calendarDateFromDay(driver?.license_expiry),
       license_type: (driver?.license_type as any) || 'regular',
-      date_of_birth: driver?.date_of_birth ? new Date(driver.date_of_birth) : undefined,
+      date_of_birth: calendarDateFromDay(driver?.date_of_birth),
       address: driver?.address || '',
       city: driver?.city || '',
       country_code: driver?.country_code || 'AE',
       emergency_contact_name: driver?.emergency_contact_name || '',
       emergency_contact_phone: driver?.emergency_contact_phone || '',
-      joining_date: driver?.joining_date ? new Date(driver.joining_date) : new Date(),
+      joining_date: calendarDateFromDay(driver?.joining_date) ?? new Date(),
       employment_status: (driver?.employment_status as any) || 'active',
       notes: driver?.notes || '',
       is_available: driver?.is_available ?? true,

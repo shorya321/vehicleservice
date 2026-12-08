@@ -5,6 +5,8 @@
 
 import {
   bookingMonthWindowUtc,
+  calendarDateFromDay,
+  licenseExpiryStatus,
   filterDayToCalendarDate,
   parseFilterDay,
   pickupInFilterDays,
@@ -87,5 +89,44 @@ describe('bookingMonthWindowUtc', () => {
     const { start, end } = bookingMonthWindowUtc('2027-02-10')
     expect(start.toISOString()).toBe('2027-01-31T20:00:00.000Z')
     expect(end.toISOString()).toBe('2027-02-28T19:59:59.999Z')
+  })
+})
+
+describe('calendarDateFromDay (date-only columns)', () => {
+  const parts = (d: Date | undefined) => [d?.getFullYear(), d?.getMonth(), d?.getDate()]
+
+  it('gives local midnight of the stored day, so a picker or format() shows that day', () => {
+    // new Date('2027-05-10') is UTC midnight, the 9th west of Greenwich: the bug.
+    expect(parts(calendarDateFromDay('2027-05-10'))).toEqual([2027, 4, 10])
+  })
+
+  it('accepts a timestamp-looking value by its date part', () => {
+    expect(parts(calendarDateFromDay('1990-03-15T00:00:00+00:00'))).toEqual([1990, 2, 15])
+  })
+
+  it.each([null, undefined, '', 'nope', '2026-02-30'])('returns undefined for %p', (value) => {
+    expect(calendarDateFromDay(value)).toBeUndefined()
+  })
+})
+
+describe('licenseExpiryStatus (Dubai calendar days, like the admin attention queue)', () => {
+  const today = '2026-12-08'
+
+  it('is still valid on its expiry day', () => {
+    expect(licenseExpiryStatus('2026-12-08', today)).toBe('expiring-soon')
+  })
+
+  it('is expired from the day after', () => {
+    expect(licenseExpiryStatus('2026-12-07', today)).toBe('expired')
+  })
+
+  it('is expiring soon up to 30 days ahead, valid after', () => {
+    expect(licenseExpiryStatus('2027-01-07', today)).toBe('expiring-soon')
+    expect(licenseExpiryStatus('2027-01-08', today)).toBe('valid')
+  })
+
+  it('says nothing for a missing or unreadable date', () => {
+    expect(licenseExpiryStatus(null, today)).toBe('valid')
+    expect(licenseExpiryStatus('soon', today)).toBe('valid')
   })
 })

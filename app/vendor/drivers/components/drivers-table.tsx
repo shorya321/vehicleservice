@@ -57,6 +57,8 @@ import {
 import { toast } from 'sonner'
 import { FilterToggle } from '@/components/admin/ui/filter-toggle'
 import { VendorDriver, deleteDriver, toggleDriverAvailability, updateDriverStatus } from '../actions'
+import { bookingToday } from '@/lib/utils/timezone'
+import { calendarDateFromDay, licenseExpiryStatus } from '@/lib/vendor/date-windows'
 
 interface DriversTableProps {
   drivers: VendorDriver[]
@@ -166,15 +168,18 @@ export function DriversTable({ drivers: initialDrivers, selectable, selectedIds 
     )
   }
 
-  const isLicenseExpiringSoon = (expiryDate: string) => {
-    const expiry = new Date(expiryDate)
-    const today = new Date()
-    const daysUntilExpiry = Math.ceil((expiry.getTime() - today.getTime()) / (1000 * 60 * 60 * 24))
-    return daysUntilExpiry <= 30 && daysUntilExpiry > 0
-  }
-
-  const isLicenseExpired = (expiryDate: string) => {
-    return new Date(expiryDate) < new Date()
+  // Dubai calendar days, the same rule as the admin attention queue: a license is valid
+  // through its expiry day (vendor audit #12). It used to turn "Expired" at 04:00 Dubai on
+  // the expiry day itself, from a UTC-midnight read of the date.
+  const today = bookingToday()
+  const isLicenseExpiringSoon = (expiryDate: string) =>
+    licenseExpiryStatus(expiryDate, today) === 'expiring-soon'
+  const isLicenseExpired = (expiryDate: string) =>
+    licenseExpiryStatus(expiryDate, today) === 'expired'
+  // Date-only column shown as the stored day in every browser timezone.
+  const showDay = (day: string) => {
+    const date = calendarDateFromDay(day)
+    return date ? format(date, 'MMM d, yyyy') : day
   }
 
   return (
@@ -261,7 +266,7 @@ export function DriversTable({ drivers: initialDrivers, selectable, selectedIds 
                       </div>
                       {driver.joining_date && (
                         <div className="text-xs text-muted-foreground">
-                          Joined: {format(new Date(driver.joining_date), 'MMM d, yyyy')}
+                          Joined: {showDay(driver.joining_date)}
                         </div>
                       )}
                     </div>
@@ -290,7 +295,7 @@ export function DriversTable({ drivers: initialDrivers, selectable, selectedIds 
                           isLicenseExpired(driver.license_expiry) && "text-destructive",
                           isLicenseExpiringSoon(driver.license_expiry) && "text-orange-700 dark:text-orange-400"
                         )}>
-                          {format(new Date(driver.license_expiry), 'MMM d, yyyy')}
+                          {showDay(driver.license_expiry)}
                         </span>
                       </div>
                       {isLicenseExpired(driver.license_expiry) && (
