@@ -1,6 +1,7 @@
 "use server"
 
 import { createClient } from "@/lib/supabase/server"
+import { createAdminClient } from "@/lib/supabase/admin"
 import { revalidatePath } from "next/cache"
 import { removeVehicleImage, removeVehicleImages } from "@/lib/vehicles/server-storage"
 import { FOREIGN_IMAGE_ERROR, isAcceptableVehicleImageUrl } from "@/lib/vehicles/image-ownership"
@@ -11,6 +12,7 @@ import {
 } from "@/lib/vehicles/schema"
 import { resolveLuggageCapacity } from "@/lib/vehicles/capacity"
 import { loadValidatedVehicleType } from "@/lib/vehicles/type-validation"
+import { deleteUnusedVehicles, vehicleMoveBlockMessage } from "./vehicle-delete-guard"
 
 /** Postgres unique_violation. */
 const UNIQUE_VIOLATION = '23505'
@@ -296,6 +298,17 @@ export async function updateAdminVehicle(id: string, formData: AdminVehicleFormD
     return { error: FOREIGN_IMAGE_ERROR }
   }
 
+  // Moving to another vendor would leave the current vendor's upcoming trips on a car
+  // they no longer own. The form locks the vendor on edit; this guards the action itself.
+  if (vehicle.business_id !== existing.business_id) {
+    const moveBlock = await vehicleMoveBlockMessage(
+      createAdminClient(),
+      id,
+      `${vehicle.make} ${vehicle.model} (${vehicle.registration_number})`
+    )
+    if (moveBlock) return { error: moveBlock }
+  }
+
   const { data, error } = await supabase
     .from('vehicles')
     .update({
@@ -355,27 +368,16 @@ export async function deleteAdminVehicle(id: string) {
     return { error: 'Only admins can delete vehicles' }
   }
 
-  // Read the image URL first: once the row is gone it is unrecoverable and the
-  // storage object would be orphaned.
-  const { data: existing } = await supabase
-    .from('vehicles')
-    .select('primary_image_url, business_id')
-    .eq('id', id)
-    .single()
-
-  const { error } = await supabase
-    .from('vehicles')
-    .delete()
-    .eq('id', id)
-
-  if (error) {
-    console.error('Error deleting vehicle:', error)
-    return { error: error.message }
+  // Refuses a vehicle with any trip (vendor audit #9); images come from the deleted rows.
+  const result = await deleteUnusedVehicles(supabase, createAdminClient(), [id], 'single')
+  if ('error' in result) {
+    return { error: result.error }
   }
 
   // Only after the row is gone, so a failed delete never destroys a live image.
-  if (existing?.primary_image_url) {
-    await removeVehicleImage(existing.primary_image_url, existing.business_id)
+  const [gone] = result.deleted
+  if (gone?.url) {
+    await removeVehicleImage(gone.url, gone.businessId)
   }
 
   revalidatePath('/admin/vehicles')
@@ -436,34 +438,17 @@ export async function bulkDeleteAdminVehicles(ids: string[]) {
     return { error: 'Only admins can delete vehicles' }
   }
 
-  // A Server Action is a public endpoint, so an empty list is not only the
-  // disabled-button case. Refuse it rather than issuing a delete that matches
-  // nothing and reporting success.
-  if (ids.length === 0) {
-    return { error: 'No vehicles selected' }
+  // Refuses an empty, oversized or malformed list (a Server Action is a public
+  // endpoint), and the whole selection if any vehicle has a trip (vendor audit #9).
+  // The URLs come from the rows actually deleted, so a survivor's image is never
+  // removed out from under it.
+  const result = await deleteUnusedVehicles(supabase, createAdminClient(), ids, 'bulk')
+  if ('error' in result) {
+    return { error: result.error }
   }
 
-  // Deleted and read back in one statement so the URLs come from the rows that
-  // were actually removed. Reading them first would be a guess: if the delete
-  // matched fewer rows than the read, the images of the survivors would be
-  // deleted out from under them.
-  const { data: deleted, error } = await supabase
-    .from('vehicles')
-    .delete()
-    .in('id', ids)
-    .select('primary_image_url, business_id')
-
-  if (error) {
-    console.error('Error bulk deleting vehicles:', error)
-    return { error: error.message }
-  }
-
-  // Best-effort, and only after the rows are gone. Previously omitted here
-  // while the single-vehicle delete did it, so every use of Delete Selected
-  // left its images behind in the bucket forever.
-  await removeVehicleImages(
-    (deleted ?? []).map((vehicle) => ({ url: vehicle.primary_image_url, businessId: vehicle.business_id }))
-  )
+  // Best-effort, and only after the rows are gone.
+  await removeVehicleImages(result.deleted)
 
   revalidatePath('/admin/vehicles')
   revalidatePath('/vendor/vehicles')

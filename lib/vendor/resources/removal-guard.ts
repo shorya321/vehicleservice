@@ -23,6 +23,8 @@ type Client = SupabaseClient<Database>
 
 export type ResourceKind = 'driver' | 'vehicle'
 export type RemovalAction = 'delete' | 'terminate'
+/** Who reads the message: a vendor moves the trip themselves; an admin asks the vendor to. */
+export type RemovalAudience = 'vendor' | 'admin'
 
 export interface ResourceWork {
   /** Trip number, or a direct booking's reference. */
@@ -44,7 +46,7 @@ export const REMOVAL_CHECK_FAILED =
 /** Prefix when a bulk action is refused, so the vendor knows none of the selection changed. */
 export const BULK_REFUSED_PREFIX = 'Nothing was changed.'
 
-function refList(refs: readonly string[]): string {
+export function refList(refs: readonly string[]): string {
   const shown = refs.slice(0, MAX_REFS_SHOWN)
   const extra = refs.length - shown.length
   if (extra <= 0) return shown.join(', ')
@@ -59,7 +61,8 @@ export function removalBlockMessage(
   kind: ResourceKind,
   action: RemovalAction,
   name: string,
-  work: readonly ResourceWork[]
+  work: readonly ResourceWork[],
+  audience: RemovalAudience = 'vendor'
 ): string | null {
   const upcoming = work.filter((w) => w.upcoming).map((w) => w.ref)
 
@@ -67,7 +70,8 @@ export function removalBlockMessage(
     const count = `${upcoming.length} upcoming trip${upcoming.length === 1 ? '' : 's'}`
     const pronoun = upcoming.length === 1 ? 'it' : 'them'
     const consequence = action === 'terminate' ? ', so they cannot be marked terminated.' : '.'
-    return `${name} has ${count} (${refList(upcoming)})${consequence} Change the ${kind} on ${pronoun} first, then try again.`
+    const who = audience === 'admin' ? `The vendor must change the ${kind}` : `Change the ${kind}`
+    return `${name} has ${count} (${refList(upcoming)})${consequence} ${who} on ${pronoun} first, then try again.`
   }
 
   if (kind === 'vehicle' && work.length > 0) {
@@ -87,7 +91,8 @@ function endsAfter(iso: string | null | undefined, hours: number, now: number): 
 
 /**
  * The work that uses each of `ids`, scoped to `vendorId` (which the caller must take from
- * the login, never from the browser). For a driver only accepted trips and open direct
+ * the login, never from the browser). `null` reads every vendor's work: platform admins
+ * only, after their role is checked. For a driver only accepted trips and open direct
  * bookings are read; for a vehicle every trip, since any history keeps it.
  *
  * Reads with the service role: vendors cannot read bookings rows under RLS.
@@ -95,7 +100,7 @@ function endsAfter(iso: string | null | undefined, hours: number, now: number): 
  */
 export async function loadResourceWork(
   admin: Client,
-  vendorId: string,
+  vendorId: string | null,
   kind: ResourceKind,
   ids: readonly string[],
   now: number
@@ -109,18 +114,17 @@ export async function loadResourceWork(
   let assignmentQuery = admin
     .from('booking_assignments')
     .select('status, driver_id, vehicle_id, booking_id, business_booking_id, estimated_duration_hours')
-    .eq('vendor_id', vendorId)
     .in(column, [...ids])
+  if (vendorId !== null) assignmentQuery = assignmentQuery.eq('vendor_id', vendorId)
   if (kind === 'driver') assignmentQuery = assignmentQuery.eq('status', 'accepted')
 
-  const [assignmentResult, directResult] = await Promise.all([
-    assignmentQuery,
-    admin
-      .from('vendor_direct_bookings')
-      .select('reference_number, booking_status, return_datetime, driver_id, vehicle_id')
-      .eq('vendor_id', vendorId)
-      .in(column, [...ids]),
-  ])
+  let directQuery = admin
+    .from('vendor_direct_bookings')
+    .select('reference_number, booking_status, return_datetime, driver_id, vehicle_id')
+    .in(column, [...ids])
+  if (vendorId !== null) directQuery = directQuery.eq('vendor_id', vendorId)
+
+  const [assignmentResult, directResult] = await Promise.all([assignmentQuery, directQuery])
 
   if (assignmentResult.error || directResult.error) {
     console.error('Removal guard: work query failed', assignmentResult.error ?? directResult.error)
@@ -179,10 +183,11 @@ export function bulkRemovalBlockMessage(
   kind: ResourceKind,
   action: RemovalAction,
   items: ReadonlyArray<{ id: string; name: string }>,
-  work: Map<string, ResourceWork[]>
+  work: Map<string, ResourceWork[]>,
+  audience: RemovalAudience = 'vendor'
 ): string | null {
   const reasons = items
-    .map((item) => removalBlockMessage(kind, action, item.name, work.get(item.id) ?? []))
+    .map((item) => removalBlockMessage(kind, action, item.name, work.get(item.id) ?? [], audience))
     .filter((m): m is string => m !== null)
   if (reasons.length === 0) return null
   return items.length === 1 ? reasons[0] : `${BULK_REFUSED_PREFIX} ${reasons.join(' ')}`
