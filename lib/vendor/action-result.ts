@@ -15,18 +15,13 @@
  */
 
 import { unstable_rethrow } from 'next/navigation'
+import { VendorActionError } from './action-error'
+
+export { VendorActionError }
 
 export type ActionFailure = { error: string }
 export type ActionResult<T extends object = { success: true }> = T | ActionFailure
 
-/** A refusal whose message is written for the vendor and safe to show as is. */
-export class VendorActionError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'VendorActionError'
-    Object.setPrototypeOf(this, VendorActionError.prototype)
-  }
-}
 
 export function isActionFailure(result: unknown): result is ActionFailure {
   return (

@@ -74,14 +74,19 @@ export function ChangeDurationModal({
   const handleSave = async () => {
     setIsSaving(true)
     try {
-      await updateAssignmentDuration(assignmentId, durationHours)
+      const result = await updateAssignmentDuration(assignmentId, durationHours)
+      // The refusal names the job blocking a longer window. It arrives as { error }
+      // because a thrown message is replaced in production (#11).
+      if ('error' in result) {
+        toast.error(result.error)
+        return
+      }
       toast.success(`Vehicle and driver now held until ${releaseLabel(durationHours)}`)
       router.refresh()
       onClose()
     } catch (error) {
-      // The action names the job that blocks a longer window, so surface it verbatim.
-      toast.error(error instanceof Error ? error.message : 'Could not change the duration')
       console.error(error)
+      toast.error('Could not change the booking duration. Please try again.')
     } finally {
       setIsSaving(false)
     }

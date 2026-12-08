@@ -143,9 +143,7 @@ describe('acceptAndAssignResources', () => {
     sendBookingDriverAssignedEmail.mockClear()
     pickupDatetime = new Date(Date.now() - 3 * 24 * 3600_000).toISOString()
 
-    await expect(acceptAndAssignResources(ASSIGNMENT, 'drv-1', 'veh-1', 3)).rejects.toThrow(
-      /pickup time has passed/i
-    )
+    await expect(acceptAndAssignResources(ASSIGNMENT, 'drv-1', 'veh-1', 3)).resolves.toEqual({ error: expect.stringMatching(/pickup time has passed/i) })
     expect(assignmentWrites(adminCalls)).toEqual([])
     expect(AvailabilityService.createSchedule).not.toHaveBeenCalled()
     expect(sendBookingDriverAssignedEmail).not.toHaveBeenCalled()
@@ -153,9 +151,7 @@ describe('acceptAndAssignResources', () => {
 
   it('refuses a pending offer exactly at its pickup time', async () => {
     pickupDatetime = new Date(Date.now() - 1000).toISOString()
-    await expect(acceptAndAssignResources(ASSIGNMENT, 'drv-1', 'veh-1', 3)).rejects.toThrow(
-      /pickup time has passed/i
-    )
+    await expect(acceptAndAssignResources(ASSIGNMENT, 'drv-1', 'veh-1', 3)).resolves.toEqual({ error: expect.stringMatching(/pickup time has passed/i) })
   })
 
   it('still accepts a pending offer whose pickup is a minute away', async () => {
@@ -176,9 +172,7 @@ describe('acceptAndAssignResources', () => {
     ['terminated', { is_active: true, employment_status: 'terminated' }],
   ])('refuses a %s driver and writes nothing', async (_label, override) => {
     driverOverride = override
-    await expect(acceptAndAssignResources(ASSIGNMENT, 'drv-1', 'veh-1', 3)).rejects.toThrow(
-      /no longer active/i
-    )
+    await expect(acceptAndAssignResources(ASSIGNMENT, 'drv-1', 'veh-1', 3)).resolves.toEqual({ error: expect.stringMatching(/no longer active/i) })
     expect(assignmentWrites(adminCalls)).toEqual([])
   })
 
@@ -187,7 +181,7 @@ describe('acceptAndAssignResources', () => {
     AvailabilityService.createSchedule.mockClear()
     updatedRows = []
 
-    await expect(acceptAndAssignResources(ASSIGNMENT, 'drv-1', 'veh-1', 3)).rejects.toThrow(/no longer open/i)
+    await expect(acceptAndAssignResources(ASSIGNMENT, 'drv-1', 'veh-1', 3)).resolves.toEqual({ error: expect.stringMatching(/no longer open/i) })
     expect(AvailabilityService.createSchedule).not.toHaveBeenCalled()
   })
 })
@@ -205,7 +199,7 @@ describe('rejectAssignment', () => {
 
   it('refuses when the row changed after the check', async () => {
     updatedRows = []
-    await expect(rejectAssignment(ASSIGNMENT)).rejects.toThrow(/no longer be rejected/i)
+    await expect(rejectAssignment(ASSIGNMENT)).resolves.toEqual({ error: expect.stringMatching(/no longer be rejected/i) })
   })
 })
 
@@ -224,12 +218,20 @@ describe('updateAssignmentDuration', () => {
     expect(filter(write, 'eq', 'status')).toBe('accepted')
   })
 
+  it('returns the duration rule message, not a generic one, for an out-of-range duration', async () => {
+    await expect(updateAssignmentDuration(ASSIGNMENT, 0)).resolves.toEqual({ error: 'Minimum 1 hour' })
+    await expect(acceptAndAssignResources(ASSIGNMENT, 'drv-1', 'veh-1', 99)).resolves.toEqual({
+      error: expect.stringMatching(/^Maximum \d+ hours$/),
+    })
+    expect(assignmentWrites(adminCalls)).toEqual([])
+  })
+
   it('refuses, and moves no schedule, when the row closed after the check', async () => {
     const { AvailabilityService } = jest.requireMock('@/lib/availability/service')
     AvailabilityService.updateScheduleWindow.mockClear()
     updatedRows = []
 
-    await expect(updateAssignmentDuration(ASSIGNMENT, 5)).rejects.toThrow(/no longer accepted/i)
+    await expect(updateAssignmentDuration(ASSIGNMENT, 5)).resolves.toEqual({ error: expect.stringMatching(/no longer accepted/i) })
     expect(AvailabilityService.updateScheduleWindow).not.toHaveBeenCalled()
   })
 
@@ -237,7 +239,12 @@ describe('updateAssignmentDuration', () => {
     const { AvailabilityService } = jest.requireMock('@/lib/availability/service')
     AvailabilityService.updateScheduleWindow.mockRejectedValueOnce(new Error('calendar down'))
 
-    await expect(updateAssignmentDuration(ASSIGNMENT, 5)).rejects.toThrow('calendar down')
+    // An unexpected failure is logged on the server; the vendor gets a plain message (#11).
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    await expect(updateAssignmentDuration(ASSIGNMENT, 5)).resolves.toEqual({
+      error: 'Could not change the booking duration. Please try again.',
+    })
+    expect(errorSpy).toHaveBeenCalledWith('[vendor] updateAssignmentDuration failed:', expect.any(Error))
 
     expect(assignmentWrites(userCalls)).toEqual([])
     const writes = assignmentWrites(adminCalls)

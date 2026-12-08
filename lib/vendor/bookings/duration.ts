@@ -1,4 +1,5 @@
 import * as z from 'zod'
+import { VendorActionError } from '@/lib/vendor/action-error'
 
 /**
  * How long an accepted online booking holds its vehicle and driver.
@@ -43,7 +44,7 @@ export function parseDurationHours(hours?: number | null): number {
 
   const result = durationHoursSchema.safeParse(hours)
   if (!result.success) {
-    throw new Error(result.error.issues[0]?.message ?? 'Invalid booking duration')
+    throw new VendorActionError(result.error.issues[0]?.message ?? 'Invalid booking duration')
   }
 
   return result.data
@@ -83,6 +84,6 @@ export function defaultHoldHours(bookedHours?: number | null): number {
 export function assertHoldCoversBooking(holdHours: number, bookedHours?: number | null): void {
   const minimum = minimumHoldHours(bookedHours)
   if (bookedHours && holdHours < minimum) {
-    throw new Error(`This is a ${bookedHours}-hour hire. Hold the vehicle and driver for at least ${minimum} hours.`)
+    throw new VendorActionError(`This is a ${bookedHours}-hour hire. Hold the vehicle and driver for at least ${minimum} hours.`)
   }
 }

@@ -63,14 +63,19 @@ export function RejectAssignmentModal({
         ? `${reasonLabel}: ${notes}`
         : reasonLabel
 
-      await rejectAssignment(assignmentId, fullReason)
+      const result = await rejectAssignment(assignmentId, fullReason)
+      // Refusals arrive as { error }: a thrown message is replaced in production (#11).
+      if ('error' in result) {
+        toast.error(result.error)
+        return
+      }
 
       toast.success('Booking assignment rejected successfully')
       router.refresh()
       onClose()
-    } catch (error: any) {
-      toast.error(error.message || 'Failed to reject assignment')
+    } catch (error) {
       console.error('Rejection error:', error)
+      toast.error('Could not reject this booking. Please try again.')
     } finally {
       setIsRejecting(false)
     }

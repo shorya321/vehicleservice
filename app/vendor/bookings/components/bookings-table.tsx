@@ -82,12 +82,18 @@ export function BookingsTable({ bookings }: BookingsTableProps) {
   const handleCompleteBooking = async (assignmentId: string, bookingNumber: string) => {
     try {
       setIsCompleting(true)
-      await completeBooking(assignmentId)
+      const result = await completeBooking(assignmentId)
+      // Refusals (pickup not reached, cancelled) arrive as { error }: a thrown message is
+      // replaced in production (#11).
+      if ('error' in result) {
+        toast.error(result.error)
+        return
+      }
       toast.success(`Booking ${bookingNumber} marked as completed.`)
       router.refresh()
     } catch (error) {
       console.error('Error completing booking:', error)
-      toast.error(error instanceof Error ? error.message : 'Failed to complete booking')
+      toast.error('Could not complete this booking. Please try again.')
     } finally {
       setIsCompleting(false)
       setCompleteTarget(null)

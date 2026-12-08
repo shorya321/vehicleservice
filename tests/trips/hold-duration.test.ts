@@ -23,3 +23,14 @@ describe('hourly hire hold floor', () => {
     expect(minimumHoldHours(30)).toBe(24)
   })
 })
+
+describe('duration refusals are vendor messages (#11)', () => {
+  // Thrown as VendorActionError so the server action wrapper returns the text instead of
+  // replacing it with a generic failure.
+  it('marks both duration rules as vendor messages', () => {
+    const { VendorActionError } = jest.requireActual('@/lib/vendor/action-error')
+    const { parseDurationHours } = jest.requireActual('@/lib/vendor/bookings/duration')
+    expect(() => assertHoldCoversBooking(2, 4)).toThrow(VendorActionError)
+    expect(() => parseDurationHours(0)).toThrow(VendorActionError)
+  })
+})

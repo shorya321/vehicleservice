@@ -113,6 +113,11 @@ export function AssignResourcesModal({
     setIsLoading(true)
     try {
       const availabilityData = await checkResourceAvailabilityForBooking(assignmentId, hours)
+      // Refusals arrive as { error }: a thrown message is replaced in production (#11).
+      if ('error' in availabilityData) {
+        toast.error(availabilityData.error)
+        return
+      }
       setDrivers(availabilityData.drivers)
       setVehicles(availabilityData.vehicles)
       setPickupIso(availabilityData.bookingTime)
@@ -139,8 +144,10 @@ export function AssignResourcesModal({
           : current
       )
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to load resources')
+      // Only a network failure or an unexpected crash lands here; its message is not for
+      // the vendor (production replaces it), so show a plain one.
       console.error(error)
+      toast.error('Could not load your drivers and vehicles. Please try again.')
     } finally {
       setIsLoading(false)
     }
@@ -203,7 +210,13 @@ export function AssignResourcesModal({
         durationHours
       )
 
-      if (result?.warning) {
+      // A refusal keeps the dialog open with the vendor's choices so they can change one.
+      if ('error' in result) {
+        toast.error(result.error)
+        return
+      }
+
+      if (result.warning) {
         toast.warning(result.warning)
       } else {
         toast.success(`Assigned. Released ${releaseAtLabel ? `on ${releaseAtLabel}` : 'after the booking window'}.`)
@@ -212,10 +225,10 @@ export function AssignResourcesModal({
       router.refresh()
       onClose()
     } catch (error) {
-      // The action names what is blocking (a busy driver or vehicle), so show it rather
-      // than a generic failure.
-      toast.error(error instanceof Error ? error.message : 'Failed to assign resources')
+      // Refusals (a busy driver or vehicle) come back as result.error above. This is a
+      // network failure or crash, whose message is not for the vendor.
       console.error(error)
+      toast.error('Could not assign this booking. Please try again.')
     } finally {
       setIsSaving(false)
     }

@@ -41,6 +41,7 @@ import {
 } from '@/lib/vendor/bookings/completion'
 import { tripAssignmentLabel } from '@/lib/trips/display'
 import { isVendorSuspended, SUSPENDED_VENDOR_MESSAGE } from '@/lib/vendor/suspension'
+import { VendorActionError, runVendorAction } from '@/lib/vendor/action-result'
 
 /**
  * Loads everything a business-booking notification needs, or null when the booking is
@@ -424,7 +425,49 @@ export async function getVendorAssignedBookings(filters?: BookingFilters) {
 // `checkResourceAvailabilityForBooking` below, which answers it against the booking's
 // own window across all three sources.
 
+/*
+ * The five actions the bookings pages call from the browser return their refusals as
+ * `{ error }` instead of throwing: production replaces a thrown message with a generic
+ * one, so the vendor would never learn why (vendor audit #11). Each body below throws
+ * VendorActionError for a message meant for the vendor; anything else is logged and
+ * answered with the plain fallback.
+ */
+
 export async function acceptAndAssignResources(
+  assignmentId: string,
+  driverId: string,
+  vehicleId: string,
+  durationHours?: number
+) {
+  return runVendorAction('acceptAndAssignResources', 'Could not assign this booking. Please try again.', () => acceptAndAssignResourcesBody(assignmentId, driverId, vehicleId, durationHours))
+}
+
+export async function rejectAssignment(
+  assignmentId: string,
+  reason?: string
+) {
+  return runVendorAction('rejectAssignment', 'Could not reject this booking. Please try again.', () => rejectAssignmentBody(assignmentId, reason))
+}
+
+export async function checkResourceAvailabilityForBooking(
+  assignmentId: string,
+  durationHours?: number
+) {
+  return runVendorAction('checkResourceAvailabilityForBooking', 'Could not load your drivers and vehicles. Please try again.', () => checkResourceAvailabilityForBookingBody(assignmentId, durationHours))
+}
+
+export async function updateAssignmentDuration(
+  assignmentId: string,
+  durationHours: number
+) {
+  return runVendorAction('updateAssignmentDuration', 'Could not change the booking duration. Please try again.', () => updateAssignmentDurationBody(assignmentId, durationHours))
+}
+
+export async function completeBooking(assignmentId: string) {
+  return runVendorAction('completeBooking', 'Could not complete this booking. Please try again.', () => completeBookingBody(assignmentId))
+}
+
+async function acceptAndAssignResourcesBody(
   assignmentId: string,
   driverId: string,
   vehicleId: string,
@@ -438,7 +481,7 @@ export async function acceptAndAssignResources(
   // Get current user
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) {
-    throw new Error('User not authenticated')
+    throw new VendorActionError('User not authenticated')
   }
 
   // Get vendor application for current user
@@ -449,14 +492,14 @@ export async function acceptAndAssignResources(
     .single()
 
   if (!vendorApp) {
-    throw new Error('Vendor application not found')
+    throw new VendorActionError('Vendor application not found')
   }
 
   // Get booking details using unified service
   const booking = await getBookingFromAssignment(assignmentId)
 
   if (!booking) {
-    throw new Error('Booking not found')
+    throw new VendorActionError('Booking not found')
   }
 
   // An hourly hire holds for at least its paid hours, whatever the modal sent.
@@ -473,13 +516,13 @@ export async function acceptAndAssignResources(
     .single()
 
   if (!assignment) {
-    throw new Error('Assignment not found')
+    throw new VendorActionError('Assignment not found')
   }
 
   // A suspended vendor cannot accept new work. Re-assigning the driver or vehicle on
   // a trip they already accepted stays allowed. The database guard refuses it too.
   if (assignment.status === 'pending' && (await isVendorSuspended(vendorApp.id))) {
-    throw new Error(SUSPENDED_VENDOR_MESSAGE)
+    throw new VendorActionError(SUSPENDED_VENDOR_MESSAGE)
   }
 
   // Verify driver belongs to vendor
@@ -495,7 +538,7 @@ export async function acceptAndAssignResources(
       vendorId: vendorApp.id,
       error: driverError
     })
-    throw new Error('Selected driver not found. Please refresh and try again.')
+    throw new VendorActionError('Selected driver not found. Please refresh and try again.')
   }
 
   if (driverCheck.vendor_id !== vendorApp.id) {
@@ -504,13 +547,13 @@ export async function acceptAndAssignResources(
       driverVendorId: driverCheck.vendor_id,
       currentVendorId: vendorApp.id
     })
-    throw new Error('Selected driver does not belong to your vendor account')
+    throw new VendorActionError('Selected driver does not belong to your vendor account')
   }
 
   // A driver deleted (soft: is_active false) or terminated after this dialog opened must not
   // be put on a trip (vendor audit #9). The list only offers active drivers; this is the stale-tab case.
   if (driverCheck.is_active === false || driverCheck.employment_status === 'terminated') {
-    throw new Error('The selected driver is no longer active. Choose another driver.')
+    throw new VendorActionError('The selected driver is no longer active. Choose another driver.')
   }
 
   // Verify vehicle belongs to vendor
@@ -526,7 +569,7 @@ export async function acceptAndAssignResources(
       vendorId: vendorApp.id,
       error: vehicleError
     })
-    throw new Error('Selected vehicle not found. Please refresh and try again.')
+    throw new VendorActionError('Selected vehicle not found. Please refresh and try again.')
   }
 
   if (vehicleCheck.business_id !== vendorApp.id) {
@@ -535,7 +578,7 @@ export async function acceptAndAssignResources(
       vehicleBusinessId: vehicleCheck.business_id,
       currentVendorId: vendorApp.id
     })
-    throw new Error('Selected vehicle does not belong to your vendor account')
+    throw new VendorActionError('Selected vehicle does not belong to your vendor account')
   }
 
   // Verify assignment belongs to vendor
@@ -551,7 +594,7 @@ export async function acceptAndAssignResources(
       vendorId: vendorApp.id,
       error: assignmentError
     })
-    throw new Error('Assignment not found. Please refresh and try again.')
+    throw new VendorActionError('Assignment not found. Please refresh and try again.')
   }
 
   if (assignmentCheck.vendor_id !== vendorApp.id) {
@@ -560,14 +603,14 @@ export async function acceptAndAssignResources(
       assignmentVendorId: assignmentCheck.vendor_id,
       currentVendorId: vendorApp.id
     })
-    throw new Error('This assignment does not belong to your vendor account')
+    throw new VendorActionError('This assignment does not belong to your vendor account')
   }
 
   // 'accepted' is allowed as well as 'pending': "Change Assignment" re-runs this action to
   // swap the driver or vehicle on a job the vendor already took. Anything else is closed,
   // and accepting it from a stale tab would re-book resources for a dead booking.
   if (assignmentCheck.status !== 'pending' && assignmentCheck.status !== 'accepted') {
-    throw new Error(
+    throw new VendorActionError(
       `This booking is no longer open (${assignmentCheck.status}). Refresh your bookings list.`
     )
   }
@@ -577,7 +620,7 @@ export async function acceptAndAssignResources(
   // auto-complete job then recorded it as fulfilled. Change Assignment on a trip the vendor
   // already accepted stays allowed: swapping a driver on the day is legitimate.
   if (assignmentCheck.status === 'pending' && pickupTimeReached(booking.pickupDatetime, Date.now())) {
-    throw new Error(OFFER_EXPIRED_MESSAGE)
+    throw new VendorActionError(OFFER_EXPIRED_MESSAGE)
   }
 
   console.log('Assignment validation successful:', {
@@ -612,7 +655,7 @@ export async function acceptAndAssignResources(
       conflicts.driver[0] && `Driver is busy: ${conflicts.driver[0].label}`,
     ].filter(Boolean)
 
-    throw new Error(
+    throw new VendorActionError(
       `${blocking.join('. ')}. Pick another driver or vehicle, or shorten the duration.`
     )
   }
@@ -646,11 +689,12 @@ export async function acceptAndAssignResources(
       vendorId: vendorApp.id,
       status: 'accepted'
     })
-    throw new Error(`Failed to accept and assign resources: ${error.message}`)
+    // The database detail is logged above; it is not for the vendor.
+    throw new VendorActionError('Failed to accept and assign resources. Please try again.')
   }
 
   if (!acceptedRows || acceptedRows.length === 0) {
-    throw new Error('This booking is no longer open. Refresh your bookings list.')
+    throw new VendorActionError('This booking is no longer open. Refresh your bookings list.')
   }
 
   // Create schedule entries for both driver and vehicle.
@@ -837,7 +881,7 @@ export async function acceptAndAssignResources(
   }
 }
 
-export async function rejectAssignment(
+async function rejectAssignmentBody(
   assignmentId: string,
   reason?: string
 ) {
@@ -847,7 +891,7 @@ export async function rejectAssignment(
   // Get current user
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) {
-    throw new Error('User not authenticated')
+    throw new VendorActionError('User not authenticated')
   }
 
   // Get vendor application for current user
@@ -858,7 +902,7 @@ export async function rejectAssignment(
     .single()
 
   if (!vendorApp) {
-    throw new Error('Vendor application not found')
+    throw new VendorActionError('Vendor application not found')
   }
 
   // Get booking details using unified service
@@ -874,11 +918,11 @@ export async function rejectAssignment(
     .single()
 
   if (!rejectCheck) {
-    throw new Error('Assignment not found. Please refresh and try again.')
+    throw new VendorActionError('Assignment not found. Please refresh and try again.')
   }
 
   if (rejectCheck.status !== 'pending') {
-    throw new Error(
+    throw new VendorActionError(
       `This booking can no longer be rejected (${rejectCheck.status}). Refresh your bookings list.`
     )
   }
@@ -900,11 +944,11 @@ export async function rejectAssignment(
 
   if (error) {
     console.error('Error rejecting assignment:', error)
-    throw new Error('Failed to reject assignment')
+    throw new VendorActionError('Failed to reject assignment')
   }
 
   if (!rejectedRows || rejectedRows.length === 0) {
-    throw new Error('This booking can no longer be rejected. Refresh your bookings list.')
+    throw new VendorActionError('This booking can no longer be rejected. Refresh your bookings list.')
   }
 
   // The business is left holding an unassigned booking, so tell it. Owner only: nothing
@@ -954,7 +998,7 @@ export async function rejectAssignment(
   return { success: true }
 }
 
-export async function checkResourceAvailabilityForBooking(
+async function checkResourceAvailabilityForBookingBody(
   assignmentId: string,
   durationHours?: number
 ) {
@@ -965,7 +1009,7 @@ export async function checkResourceAvailabilityForBooking(
   // Get current user
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) {
-    throw new Error('User not authenticated')
+    throw new VendorActionError('User not authenticated')
   }
 
   // Get vendor application
@@ -976,14 +1020,14 @@ export async function checkResourceAvailabilityForBooking(
     .single()
 
   if (!vendorApp) {
-    throw new Error('Vendor application not found')
+    throw new VendorActionError('Vendor application not found')
   }
 
   // Get booking details using unified service
   const booking = await getBookingFromAssignment(assignmentId)
 
   if (!booking) {
-    throw new Error('Booking not found')
+    throw new VendorActionError('Booking not found')
   }
 
   // Check the window the booking will actually hold: never shorter than a paid hourly hire.
@@ -1107,7 +1151,7 @@ export async function checkResourceAvailabilityForBooking(
  * resources on time and let them be taken by another booking. This moves the hold's end
  * instead, and refuses when another job already occupies the extended window.
  */
-export async function updateAssignmentDuration(
+async function updateAssignmentDurationBody(
   assignmentId: string,
   durationHours: number
 ) {
@@ -1117,7 +1161,7 @@ export async function updateAssignmentDuration(
 
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) {
-    throw new Error('User not authenticated')
+    throw new VendorActionError('User not authenticated')
   }
 
   const { data: vendorApp } = await supabase
@@ -1127,7 +1171,7 @@ export async function updateAssignmentDuration(
     .single()
 
   if (!vendorApp) {
-    throw new Error('Vendor application not found')
+    throw new VendorActionError('Vendor application not found')
   }
 
   const { data: assignment, error: assignmentError } = await adminClient
@@ -1141,7 +1185,7 @@ export async function updateAssignmentDuration(
       assignmentId,
       error: assignmentError,
     })
-    throw new Error('Assignment not found. Please refresh and try again.')
+    throw new VendorActionError('Assignment not found. Please refresh and try again.')
   }
 
   if (assignment.vendor_id !== vendorApp.id) {
@@ -1150,25 +1194,25 @@ export async function updateAssignmentDuration(
       assignmentVendorId: assignment.vendor_id,
       currentVendorId: vendorApp.id,
     })
-    throw new Error('This assignment does not belong to your vendor account')
+    throw new VendorActionError('This assignment does not belong to your vendor account')
   }
 
   if (assignment.status !== 'accepted') {
-    throw new Error('Only an accepted booking can have its duration changed.')
+    throw new VendorActionError('Only an accepted booking can have its duration changed.')
   }
 
   if (assignment.completed_at || assignment.cancelled_at) {
-    throw new Error('This booking is already closed, so its resources are already free.')
+    throw new VendorActionError('This booking is already closed, so its resources are already free.')
   }
 
   if (!assignment.driver_id || !assignment.vehicle_id) {
-    throw new Error('Assign a driver and vehicle before setting the duration.')
+    throw new VendorActionError('Assign a driver and vehicle before setting the duration.')
   }
 
   const booking = await getBookingFromAssignment(assignmentId)
 
   if (!booking) {
-    throw new Error('Booking not found')
+    throw new VendorActionError('Booking not found')
   }
 
   assertHoldCoversBooking(holdHours, booking.durationHours)
@@ -1192,7 +1236,7 @@ export async function updateAssignmentDuration(
       conflicts.driver[0] && `Driver is busy: ${conflicts.driver[0].label}`,
     ].filter(Boolean)
 
-    throw new Error(`${blocking.join('. ')}. Choose a shorter duration.`)
+    throw new VendorActionError(`${blocking.join('. ')}. Choose a shorter duration.`)
   }
 
   const previousHours = assignment.estimated_duration_hours
@@ -1213,11 +1257,11 @@ export async function updateAssignmentDuration(
       assignmentId,
       holdHours,
     })
-    throw new Error('Could not save the new duration. Please try again.')
+    throw new VendorActionError('Could not save the new duration. Please try again.')
   }
 
   if (!durationRows || durationRows.length === 0) {
-    throw new Error('This booking is no longer accepted. Refresh your bookings list.')
+    throw new VendorActionError('This booking is no longer accepted. Refresh your bookings list.')
   }
 
   try {
@@ -1240,7 +1284,7 @@ export async function updateAssignmentDuration(
       )
 
       if (!created) {
-        throw new Error('Could not reserve the vehicle and driver for the new window.')
+        throw new VendorActionError('Could not reserve the vehicle and driver for the new window.')
       }
     }
   } catch (scheduleError) {
@@ -1278,14 +1322,14 @@ export async function updateAssignmentDuration(
   }
 }
 
-export async function completeBooking(assignmentId: string) {
+async function completeBookingBody(assignmentId: string) {
   const supabase = await createClient()
   const adminClient = createAdminClient()
 
   // Get current user
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) {
-    throw new Error('User not authenticated')
+    throw new VendorActionError('User not authenticated')
   }
 
   // Get vendor application for current user
@@ -1296,14 +1340,14 @@ export async function completeBooking(assignmentId: string) {
     .single()
 
   if (!vendorApp) {
-    throw new Error('Vendor application not found')
+    throw new VendorActionError('Vendor application not found')
   }
 
   // Get booking details using unified service
   const booking = await getBookingFromAssignment(assignmentId)
 
   if (!booking) {
-    throw new Error('Booking not found')
+    throw new VendorActionError('Booking not found')
   }
 
   // Verify this assignment belongs to the vendor
@@ -1314,17 +1358,17 @@ export async function completeBooking(assignmentId: string) {
     .single()
 
   if (assignmentError || !assignment) {
-    throw new Error('Assignment not found')
+    throw new VendorActionError('Assignment not found')
   }
 
   if (assignment.vendor_id !== vendorApp.id) {
-    throw new Error('Unauthorized: This assignment does not belong to your vendor account')
+    throw new VendorActionError('Unauthorized: This assignment does not belong to your vendor account')
   }
 
   // Only a job the vendor actually took can be completed. Completing a cancelled one from a
   // stale tab would flip the booking back to completed after it was called off.
   if (assignment.status !== 'accepted') {
-    throw new Error(
+    throw new VendorActionError(
       `This booking can no longer be completed (${assignment.status}). Refresh your bookings list.`
     )
   }
@@ -1332,13 +1376,13 @@ export async function completeBooking(assignmentId: string) {
   // A booking admin already cancelled stays cancelled, even when its assignment was left
   // accepted. Flipping it to completed would also block the refund, which needs cancelled.
   if ((BOOKING_STATUSES_CLOSED_TO_COMPLETION as readonly string[]).includes(booking.bookingStatus)) {
-    throw new Error('This booking was cancelled, so it cannot be marked completed. Refresh your bookings list.')
+    throw new VendorActionError('This booking was cancelled, so it cannot be marked completed. Refresh your bookings list.')
   }
 
   // A trip cannot be completed before it happens. Completing early frees the driver and
   // vehicle for other bookings and removes the customer's and business's cancel option.
   if (!pickupTimeReached(booking.pickupDatetime, Date.now())) {
-    throw new Error(
+    throw new VendorActionError(
       `You can mark this trip completed after its pickup time (${formatBookingDateTime(booking.pickupDatetime)}).`
     )
   }
@@ -1360,10 +1404,10 @@ export async function completeBooking(assignmentId: string) {
 
   if (assignmentUpdateError) {
     console.error('Error updating assignment status:', assignmentUpdateError)
-    throw new Error('Failed to complete booking')
+    throw new VendorActionError('Failed to complete booking')
   }
   if (!claimedRows || claimedRows.length === 0) {
-    throw new Error('This booking can no longer be completed. Refresh your bookings list.')
+    throw new VendorActionError('This booking can no longer be completed. Refresh your bookings list.')
   }
 
   // The booking write is guarded too, in case admin cancelled it after the check above.
@@ -1380,7 +1424,7 @@ export async function completeBooking(assignmentId: string) {
     // Leaving it is safer than rolling the assignment back (see above), and admin can
     // complete or cancel the booking from its page.
     console.error('Error updating booking status after the assignment was completed:', updateError)
-    throw new Error('Failed to complete booking')
+    throw new VendorActionError('Failed to complete booking')
   }
 
   if (!completedRows || completedRows.length === 0) {
@@ -1401,7 +1445,7 @@ export async function completeBooking(assignmentId: string) {
       console.error('Error closing the assignment of a cancelled booking:', closeError)
     }
     await AvailabilityService.removeSchedule(assignmentId)
-    throw new Error('This booking was cancelled, so it cannot be marked completed. Refresh your bookings list.')
+    throw new VendorActionError('This booking was cancelled, so it cannot be marked completed. Refresh your bookings list.')
   }
 
   // Free vehicle and driver resources

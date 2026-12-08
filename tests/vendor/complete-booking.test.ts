@@ -131,7 +131,7 @@ describe('completeBooking: refusals write nothing', () => {
   it('refuses a trip whose pickup time is still ahead (A, B)', async () => {
     booking = { ...booking, pickupDatetime: '2027-01-21T06:00:00Z' }
 
-    await expect(completeBooking(ASSIGNMENT)).rejects.toThrow(/after its pickup time/i)
+    await expect(completeBooking(ASSIGNMENT)).resolves.toEqual({ error: expect.stringMatching(/after its pickup time/i) })
     expect(writes(adminCalls)).toEqual([])
     expect(writes(userCalls)).toEqual([])
     expect(removeSchedule()).not.toHaveBeenCalled()
@@ -140,14 +140,14 @@ describe('completeBooking: refusals write nothing', () => {
   it('refuses 20 minutes before pickup (K)', async () => {
     booking = { ...booking, pickupDatetime: new Date(Date.now() + 20 * 60 * 1000).toISOString() }
 
-    await expect(completeBooking(ASSIGNMENT)).rejects.toThrow(/after its pickup time/i)
+    await expect(completeBooking(ASSIGNMENT)).resolves.toEqual({ error: expect.stringMatching(/after its pickup time/i) })
     expect(writes(adminCalls)).toEqual([])
   })
 
   it.each(['cancelled', 'refunded'])('refuses a %s booking even with its assignment still accepted (D)', async (status) => {
     booking = { ...booking, bookingStatus: status }
 
-    await expect(completeBooking(ASSIGNMENT)).rejects.toThrow(/cancelled/i)
+    await expect(completeBooking(ASSIGNMENT)).resolves.toEqual({ error: expect.stringMatching(/cancelled/i) })
     expect(writes(adminCalls)).toEqual([])
     expect(removeSchedule()).not.toHaveBeenCalled()
   })
@@ -155,14 +155,14 @@ describe('completeBooking: refusals write nothing', () => {
   it('still refuses an assignment that is no longer accepted (H)', async () => {
     assignmentRow = { vendor_id: VENDOR, status: 'cancelled' }
 
-    await expect(completeBooking(ASSIGNMENT)).rejects.toThrow(/can no longer be completed \(cancelled\)/)
+    await expect(completeBooking(ASSIGNMENT)).resolves.toEqual({ error: expect.stringMatching(/can no longer be completed \(cancelled\)/) })
     expect(writes(adminCalls)).toEqual([])
   })
 
   it('refuses another vendor\'s assignment', async () => {
     assignmentRow = { vendor_id: 'someone-else', status: 'accepted' }
 
-    await expect(completeBooking(ASSIGNMENT)).rejects.toThrow(/Unauthorized/)
+    await expect(completeBooking(ASSIGNMENT)).resolves.toEqual({ error: expect.stringMatching(/Unauthorized/) })
     expect(writes(adminCalls)).toEqual([])
   })
 })
@@ -199,7 +199,7 @@ describe('completeBooking: a trip that has started (C)', () => {
   it('refuses a double click without touching the booking', async () => {
     assignmentUpdatedRows = []
 
-    await expect(completeBooking(ASSIGNMENT)).rejects.toThrow(/can no longer be completed/i)
+    await expect(completeBooking(ASSIGNMENT)).resolves.toEqual({ error: expect.stringMatching(/can no longer be completed/i) })
     expect(writes(adminCalls).map((w) => w.table)).toEqual(['booking_assignments'])
     expect(removeSchedule()).not.toHaveBeenCalled()
   })
@@ -207,7 +207,7 @@ describe('completeBooking: a trip that has started (C)', () => {
   it('closes the assignment as cancelled when the booking was cancelled in between', async () => {
     bookingUpdatedRows = []
 
-    await expect(completeBooking(ASSIGNMENT)).rejects.toThrow(/cancelled/i)
+    await expect(completeBooking(ASSIGNMENT)).resolves.toEqual({ error: expect.stringMatching(/cancelled/i) })
 
     const [, , close, ...rest] = writes(adminCalls)
     expect(rest).toEqual([])
