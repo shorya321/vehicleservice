@@ -79,7 +79,6 @@ export function ReviewFormModal({ review, eligibleBookings, onClose, onSuccess }
     defaultValues: {
       booking_id: review?.booking_id || "",
       rating: review?.rating || 0,
-      title: "",
       content: review?.review_text || "",
     },
   })
@@ -214,21 +213,6 @@ export function ReviewFormModal({ review, eligibleBookings, onClose, onSuccess }
               <p className="mt-1.5 text-sm text-[var(--error-text)]">{form.formState.errors.rating.message}</p>
             )}
           </div>
-
-          {/* Title (only for new reviews) */}
-          {!isEditing && (
-            <div>
-              <label className="form-label">Review Title</label>
-              <input
-                {...form.register("title")}
-                className="luxury-input"
-                placeholder="Summarize your experience"
-              />
-              {form.formState.errors.title && (
-                <p className="mt-1.5 text-sm text-[var(--error-text)]">{form.formState.errors.title.message}</p>
-              )}
-            </div>
-          )}
 
           {/* Content */}
           <div>

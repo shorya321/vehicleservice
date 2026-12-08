@@ -53,7 +53,6 @@ export type NotificationPreferencesFormData = z.infer<typeof notificationPrefere
 export const reviewSchema = z.object({
   booking_id: z.string().uuid("Invalid booking ID"),
   rating: z.number().min(1).max(5),
-  title: z.string().min(3, "Title must be at least 3 characters").max(100),
   content: z.string().min(10, "Review must be at least 10 characters").max(2000),
 })
 
