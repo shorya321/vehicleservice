@@ -53,7 +53,11 @@ function respond(q: FakeQuery): { data: unknown; error: unknown } {
   }
   const rows = tables[q.table]
   // updateDriver reads the current status with maybeSingle(): one row, not a list.
-  if (q.table === 'vendor_drivers' && q.columns === 'employment_status') {
+  // So does the licence lookup (audit follow-up #3).
+  if (
+    q.table === 'vendor_drivers' &&
+    (q.columns === 'employment_status' || q.columns === 'id, vendor_id, is_active, first_name, last_name')
+  ) {
     return { data: drivers.find((r) => matches(r, q)) ?? null, error: null }
   }
   return { data: rows ? rows.filter((r) => matches(r, q)) : null, error: null }

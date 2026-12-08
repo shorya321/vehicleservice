@@ -115,7 +115,13 @@ export function DriverForm({ driver, mode }: DriverFormProps) {
       if (result.error) {
         toast.error(result.error)
       } else {
-        toast.success(mode === 'create' ? 'Driver created successfully' : 'Driver updated successfully')
+        // Adding a driver you deleted earlier brings that driver back (audit follow-up #3).
+        const restored = 'restored' in result && result.restored
+        toast.success(
+          restored
+            ? 'Driver restored with the details you entered'
+            : mode === 'create' ? 'Driver created successfully' : 'Driver updated successfully'
+        )
         router.push('/vendor/drivers')
         router.refresh()
       }

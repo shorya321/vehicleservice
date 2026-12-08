@@ -9,6 +9,14 @@ import {
   type RemovalAction,
 } from '@/lib/vendor/resources/removal-guard'
 import { revalidatePath } from 'next/cache'
+import { driverErrorMessage } from '@/lib/vendor/drivers/errors'
+import {
+  LICENCE_REQUIRED_MESSAGE,
+  findLicenceHolder,
+  licenceConflict,
+  licenceConflictMessage,
+  normaliseLicence,
+} from '@/lib/vendor/drivers/licence'
 import { redirect } from 'next/navigation'
 
 export interface VendorDriver {
@@ -113,7 +121,7 @@ export async function getDrivers() {
     return { data: data as VendorDriver[], error: null }
   } catch (error: any) {
     console.error('Error fetching drivers:', error)
-    return { data: null, error: error.message }
+    return { data: null, error: driverErrorMessage(error, 'Could not load your drivers. Please try again.') }
   }
 }
 
@@ -137,7 +145,7 @@ export async function getDriver(driverId: string) {
     return { data: data as VendorDriver, error: null }
   } catch (error: any) {
     console.error('Error fetching driver:', error)
-    return { data: null, error: error.message }
+    return { data: null, error: driverErrorMessage(error, 'Could not load this driver. Please try again.') }
   }
 }
 
@@ -147,14 +155,19 @@ export async function createDriver(formData: FormData) {
   
   try {
     const vendorId = await getCurrentVendorId()
-    
+
+    // Licence numbers are unique across the platform and a deleted driver keeps theirs, so
+    // the clash is worked out here rather than shown as database text (audit follow-up #3).
+    const licence = normaliseLicence(formData.get('license_number'))
+    if (!licence) return { data: null, error: LICENCE_REQUIRED_MESSAGE }
+
     const driverData = {
       vendor_id: vendorId,
       first_name: formData.get('first_name') as string,
       last_name: formData.get('last_name') as string,
       phone: formData.get('phone') as string,
       email: formData.get('email') as string || null,
-      license_number: formData.get('license_number') as string,
+      license_number: licence,
       license_expiry: formData.get('license_expiry') as string,
       license_type: formData.get('license_type') as string || 'regular',
       date_of_birth: formData.get('date_of_birth') as string || null,
@@ -169,7 +182,31 @@ export async function createDriver(formData: FormData) {
       is_available: formData.get('is_available') === 'true',
       is_active: true
     }
-    
+
+    const conflict = licenceConflict(
+      await findLicenceHolder(createAdminClient(), licence),
+      vendorId
+    )
+
+    // One of this vendor's own deleted drivers: bring that row back with the new details,
+    // so their past trips stay linked, instead of refusing the number forever.
+    if (conflict?.kind === 'restore') {
+      const { data: restored, error: restoreError } = await supabase
+        .from('vendor_drivers')
+        .update({ ...driverData, updated_at: new Date().toISOString() })
+        .eq('id', conflict.driverId)
+        .eq('vendor_id', vendorId)
+        .select()
+        .single()
+
+      if (restoreError) throw restoreError
+
+      revalidatePath('/vendor/drivers')
+      return { data: restored, error: null, restored: true }
+    }
+
+    if (conflict) return { data: null, error: licenceConflictMessage(conflict) }
+
     const { data, error } = await supabase
       .from('vendor_drivers')
       .insert(driverData)
@@ -182,7 +219,7 @@ export async function createDriver(formData: FormData) {
     return { data, error: null }
   } catch (error: any) {
     console.error('Error creating driver:', error)
-    return { data: null, error: error.message }
+    return { data: null, error: driverErrorMessage(error, 'Could not save the driver. Please try again.') }
   }
 }
 
@@ -192,13 +229,28 @@ export async function updateDriver(driverId: string, formData: FormData) {
   
   try {
     const vendorId = await getCurrentVendorId()
-    
+
+    const licence = normaliseLicence(formData.get('license_number'))
+    if (!licence) return { data: null, error: LICENCE_REQUIRED_MESSAGE }
+
+    // Another driver's licence, current, deleted or another company's, is refused with a
+    // plain message (audit follow-up #3). A deleted one is not merged into this driver.
+    const holder = await findLicenceHolder(createAdminClient(), licence)
+    const conflict = licenceConflict(holder, vendorId, driverId)
+    if (conflict) {
+      const message =
+        conflict.kind === 'restore' && holder
+          ? licenceConflictMessage({ kind: 'own-deleted', name: `${holder.first_name} ${holder.last_name}`.trim() })
+          : licenceConflictMessage(conflict)
+      return { data: null, error: message }
+    }
+
     const updateData = {
       first_name: formData.get('first_name') as string,
       last_name: formData.get('last_name') as string,
       phone: formData.get('phone') as string,
       email: formData.get('email') as string || null,
-      license_number: formData.get('license_number') as string,
+      license_number: licence,
       license_expiry: formData.get('license_expiry') as string,
       license_type: formData.get('license_type') as string || 'regular',
       date_of_birth: formData.get('date_of_birth') as string || null,
@@ -243,7 +295,7 @@ export async function updateDriver(driverId: string, formData: FormData) {
     return { data, error: null }
   } catch (error: any) {
     console.error('Error updating driver:', error)
-    return { data: null, error: error.message }
+    return { data: null, error: driverErrorMessage(error, 'Could not save the driver. Please try again.') }
   }
 }
 
@@ -273,7 +325,7 @@ export async function deleteDriver(driverId: string) {
     return { success: true, error: null }
   } catch (error: any) {
     console.error('Error deleting driver:', error)
-    return { success: false, error: error.message }
+    return { success: false, error: driverErrorMessage(error, 'Could not delete this driver. Please try again.') }
   }
 }
 
@@ -299,7 +351,7 @@ export async function toggleDriverAvailability(driverId: string, isAvailable: bo
     return { success: true, error: null }
   } catch (error: any) {
     console.error('Error toggling driver availability:', error)
-    return { success: false, error: error.message }
+    return { success: false, error: driverErrorMessage(error, 'Could not change availability. Please try again.') }
   }
 }
 
@@ -331,7 +383,7 @@ export async function updateDriverStatus(driverId: string, status: string) {
     return { success: true, error: null }
   } catch (error: any) {
     console.error('Error updating driver status:', error)
-    return { success: false, error: error.message }
+    return { success: false, error: driverErrorMessage(error, 'Could not change the driver status. Please try again.') }
   }
 }
 
@@ -361,7 +413,7 @@ export async function getDriverStats() {
     return { data: stats, error: null }
   } catch (error: any) {
     console.error('Error fetching driver stats:', error)
-    return { data: null, error: error.message }
+    return { data: null, error: driverErrorMessage(error, 'Could not load driver numbers. Please try again.') }
   }
 }
 
@@ -391,7 +443,7 @@ export async function bulkDeleteDrivers(driverIds: string[]) {
     return { success: true, error: null }
   } catch (error: any) {
     console.error('Error bulk deleting drivers:', error)
-    return { success: false, error: error.message }
+    return { success: false, error: driverErrorMessage(error, 'Could not delete these drivers. Please try again.') }
   }
 }
 
@@ -423,7 +475,7 @@ export async function bulkUpdateDriverStatus(driverIds: string[], status: string
     return { success: true, error: null }
   } catch (error: any) {
     console.error('Error bulk updating driver status:', error)
-    return { success: false, error: error.message }
+    return { success: false, error: driverErrorMessage(error, 'Could not change the status of these drivers. Please try again.') }
   }
 }
 
@@ -449,6 +501,6 @@ export async function bulkToggleDriverAvailability(driverIds: string[], isAvaila
     return { success: true, error: null }
   } catch (error: any) {
     console.error('Error bulk toggling driver availability:', error)
-    return { success: false, error: error.message }
+    return { success: false, error: driverErrorMessage(error, 'Could not change availability for these drivers. Please try again.') }
   }
 }

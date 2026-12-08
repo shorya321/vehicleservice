@@ -76,7 +76,8 @@ export function QuickAddDriverModal({ open, onClose, onDriverCreated }: QuickAdd
         return
       }
 
-      toast.success('Driver added successfully')
+      // Adding a driver you deleted earlier brings that driver back (audit follow-up #3).
+      toast.success('restored' in result && result.restored ? 'Driver restored with the details you entered' : 'Driver added successfully')
       onDriverCreated({
         id: result.data.id,
         first_name: result.data.first_name,
