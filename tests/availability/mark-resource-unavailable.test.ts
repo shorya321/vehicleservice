@@ -94,9 +94,10 @@ describe('markResourceUnavailable ownership', () => {
     ['an own driver sent as a vehicle', OWN_DRIVER, 'vehicle' as const],
     ['an own vehicle sent as a driver', OWN_VEHICLE, 'driver' as const],
   ])('refuses %s and saves nothing', async (_label, resourceId, resourceType) => {
+    // Returned, not thrown: production hides thrown messages (#11).
     await expect(
       markResourceUnavailable(resourceId, resourceType, START, END, 'other')
-    ).rejects.toThrow(/not in your fleet/)
+    ).resolves.toEqual({ error: `This ${resourceType} is not in your fleet` })
 
     expect(getBusyResourceWindows).not.toHaveBeenCalled()
     expect(markUnavailable).not.toHaveBeenCalled()
@@ -120,7 +121,7 @@ describe('markResourceUnavailable ownership', () => {
 
     await expect(
       markResourceUnavailable(OWN_DRIVER, 'driver', START, END, 'leave')
-    ).rejects.toThrow(/could not verify/i)
+    ).resolves.toEqual({ error: 'Could not verify this resource. Please try again.' })
 
     expect(markUnavailable).not.toHaveBeenCalled()
   })

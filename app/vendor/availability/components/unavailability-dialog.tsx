@@ -49,7 +49,8 @@ interface UnavailabilityDialogProps {
   onOpenChange: (open: boolean) => void
   vehicles: CalendarVehicle[]
   drivers: CalendarDriver[]
-  onSubmit: (data: UnavailabilitySubmission) => void
+  /** Resolves true when saved; on a refusal the dialog keeps what the vendor chose. */
+  onSubmit: (data: UnavailabilitySubmission) => Promise<boolean>
   /** The true instants the vendor selected, already un-shifted out of react-big-calendar's display timezone. */
   period: { start: Date; end: Date } | null
 }
@@ -66,6 +67,7 @@ export function UnavailabilityDialog({
   const [resourceId, setResourceId] = useState('')
   const [reason, setReason] = useState('maintenance')
   const [notes, setNotes] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
   const handleResourceTypeChange = (next: 'vehicle' | 'driver') => {
     setResourceType(next)
@@ -75,13 +77,16 @@ export function UnavailabilityDialog({
     setReason(next === 'vehicle' ? 'maintenance' : 'leave')
   }
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!resourceId) {
       toast.error('Please select a resource')
       return
     }
 
-    onSubmit({ resourceId, resourceType, reason, notes: notes || undefined })
+    setIsSubmitting(true)
+    const saved = await onSubmit({ resourceId, resourceType, reason, notes: notes || undefined })
+    setIsSubmitting(false)
+    if (!saved) return
 
     setResourceId('')
     setReason(resourceType === 'vehicle' ? 'maintenance' : 'leave')
@@ -184,8 +189,8 @@ export function UnavailabilityDialog({
           <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button size="sm" onClick={handleSubmit}>
-            Mark as Unavailable
+          <Button size="sm" onClick={handleSubmit} disabled={isSubmitting}>
+            {isSubmitting ? 'Saving' : 'Mark as Unavailable'}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -16,6 +16,7 @@ import { getBusyResourceWindows } from '@/lib/vendor/direct-bookings/availabilit
 import { startOfBookingDayUtc } from '@/lib/utils/timezone'
 import { tripEndFrom } from '@/lib/vendor/bookings/duration'
 import { revalidatePath } from 'next/cache'
+import { VendorActionError, runVendorAction, type ActionResult } from '@/lib/vendor/action-result'
 import { CALENDAR_COLORS, type CalendarEvent } from './types'
 
 /** The join every calendar event needs off an assignment. Hoisted because the
@@ -532,7 +533,34 @@ export async function getVendorResources() {
   }
 }
 
+/**
+ * Refusals come back as `{ error }`, never thrown: production replaces a thrown message
+ * with a generic one, so the vendor would not learn why (vendor audit #11).
+ */
 export async function markResourceUnavailable(
+  resourceId: string,
+  resourceType: 'vehicle' | 'driver',
+  startDate: string,
+  endDate: string,
+  reason: string,
+  notes?: string
+): Promise<ActionResult> {
+  return runVendorAction(
+    'markResourceUnavailable',
+    'Could not mark this resource unavailable. Please try again.',
+    () => markResourceUnavailableBody(resourceId, resourceType, startDate, endDate, reason, notes)
+  )
+}
+
+export async function removeUnavailability(unavailabilityId: string): Promise<ActionResult> {
+  return runVendorAction(
+    'removeUnavailability',
+    'Could not remove this unavailability. Please try again.',
+    () => removeUnavailabilityBody(unavailabilityId)
+  )
+}
+
+async function markResourceUnavailableBody(
   resourceId: string,
   resourceType: 'vehicle' | 'driver',
   startDate: string,
@@ -545,7 +573,7 @@ export async function markResourceUnavailable(
   // Get current user
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) {
-    throw new Error('User not authenticated')
+    throw new VendorActionError('User not authenticated')
   }
 
   // Get vendor application
@@ -556,18 +584,18 @@ export async function markResourceUnavailable(
     .single()
 
   if (!vendorApp) {
-    throw new Error('Vendor application not found')
+    throw new VendorActionError('Vendor application not found')
   }
 
   const start = new Date(startDate)
   const end = new Date(endDate)
 
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
-    throw new Error('Invalid unavailability period')
+    throw new VendorActionError('Invalid unavailability period')
   }
 
   if (start >= end) {
-    throw new Error('Unavailability must end after it starts')
+    throw new VendorActionError('Unavailability must end after it starts')
   }
 
   // Backdating is meaningless and it does damage: the calendar hides past rows,
@@ -575,7 +603,7 @@ export async function markResourceUnavailable(
   // availability check against that resource. This is the enforcement point,
   // the calendar's own guard is only a courtesy and can be bypassed.
   if (start < startOfBookingDayUtc()) {
-    throw new Error('Cannot mark a resource unavailable for a past date')
+    throw new VendorActionError('Cannot mark a resource unavailable for a past date')
   }
 
   // The id arrives from the client, so it must be one of this vendor's own, of the
@@ -591,11 +619,11 @@ export async function markResourceUnavailable(
 
   if (ownershipError) {
     console.error('Error verifying resource ownership:', ownershipError)
-    throw new Error('Could not verify this resource. Please try again.')
+    throw new VendorActionError('Could not verify this resource. Please try again.')
   }
 
   if (!ownedResource) {
-    throw new Error(`This ${resourceType} is not in your fleet`)
+    throw new VendorActionError(`This ${resourceType} is not in your fleet`)
   }
 
   // All three occupancy sources, not two. `AvailabilityService.findConflicts`
@@ -618,7 +646,7 @@ export async function markResourceUnavailable(
     const noun = resourceType === 'vehicle' ? 'This vehicle' : 'This driver'
     const alreadyBlocked = busy.every((window) => window.source === 'unavailability')
 
-    throw new Error(
+    throw new VendorActionError(
       alreadyBlocked
         ? `${noun} is already marked unavailable for part of that period: ${busy.map((w) => w.label).join('; ')}`
         : `${noun} is committed during that period: ${busy.map((w) => w.label).join('; ')}`
@@ -637,21 +665,21 @@ export async function markResourceUnavailable(
   )
 
   if (!success) {
-    throw new Error('Failed to mark resource as unavailable')
+    throw new VendorActionError('Failed to mark resource as unavailable')
   }
 
   revalidatePath('/vendor/availability')
 
-  return { success: true }
+  return { success: true as const }
 }
 
-export async function removeUnavailability(unavailabilityId: string) {
+async function removeUnavailabilityBody(unavailabilityId: string) {
   const supabase = await createClient()
 
   // Get current user
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) {
-    throw new Error('User not authenticated')
+    throw new VendorActionError('User not authenticated')
   }
 
   // Get vendor application
@@ -662,7 +690,7 @@ export async function removeUnavailability(unavailabilityId: string) {
     .single()
 
   if (!vendorApp) {
-    throw new Error('Vendor application not found')
+    throw new VendorActionError('Vendor application not found')
   }
 
   // The past is a record, not a worklist. Deleting a maintenance window that has
@@ -676,11 +704,11 @@ export async function removeUnavailability(unavailabilityId: string) {
 
   if (fetchError || !existing) {
     console.error('Error loading unavailability:', fetchError)
-    throw new Error('Unavailability period not found')
+    throw new VendorActionError('Unavailability period not found')
   }
 
   if (new Date(existing.start_datetime) < startOfBookingDayUtc()) {
-    throw new Error('Past unavailability is a record and cannot be removed')
+    throw new VendorActionError('Past unavailability is a record and cannot be removed')
   }
 
   // Delete unavailability (RLS will ensure vendor can only delete their own)
@@ -692,12 +720,12 @@ export async function removeUnavailability(unavailabilityId: string) {
 
   if (error) {
     console.error('Error removing unavailability:', error)
-    throw new Error('Failed to remove unavailability')
+    throw new VendorActionError('Failed to remove unavailability')
   }
 
   revalidatePath('/vendor/availability')
 
-  return { success: true }
+  return { success: true as const }
 }
 
 export async function checkResourceAvailability(

@@ -264,11 +264,12 @@ export function AvailabilityCalendar({
   }, [])
 
   // Handle creating unavailability
-  const handleCreateUnavailability = async (data: UnavailabilitySubmission) => {
-    if (!selectedPeriod) return
+  // Resolves true when saved. A refusal keeps the dialog open with the vendor's choices.
+  const handleCreateUnavailability = async (data: UnavailabilitySubmission): Promise<boolean> => {
+    if (!selectedPeriod) return false
 
     try {
-      await markResourceUnavailable(
+      const result = await markResourceUnavailable(
         data.resourceId,
         data.resourceType,
         selectedPeriod.start.toISOString(),
@@ -277,13 +278,24 @@ export function AvailabilityCalendar({
         data.notes
       )
 
+      // Refusals arrive as { error }: a thrown message is replaced in production (#11).
+      if ('error' in result) {
+        toast.error(result.error)
+        return false
+      }
+
       await refetchEvents()
 
       toast.success('Resource marked as unavailable')
       setShowUnavailableDialog(false)
       setSelectedPeriod(null)
+      return true
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to mark resource as unavailable')
+      // Only a network failure or an unexpected crash lands here; its message is not
+      // for the vendor (production replaces it), so show a plain one.
+      console.error('Error marking resource unavailable:', error)
+      toast.error('Could not mark this resource unavailable. Please try again.')
+      return false
     }
   }
 
@@ -292,7 +304,12 @@ export function AvailabilityCalendar({
     if (!selectedEvent || selectedEvent.type !== 'unavailable') return
 
     try {
-      await removeUnavailability(selectedEvent.id)
+      const result = await removeUnavailability(selectedEvent.id)
+
+      if ('error' in result) {
+        toast.error(result.error)
+        return
+      }
 
       await refetchEvents()
 
@@ -300,7 +317,8 @@ export function AvailabilityCalendar({
       setShowEventDialog(false)
       setSelectedEvent(null)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to remove unavailability')
+      console.error('Error removing unavailability:', error)
+      toast.error('Could not remove this unavailability. Please try again.')
     }
   }
 
