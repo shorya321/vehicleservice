@@ -1,0 +1,11 @@
+-- Undo 20261208055154: approved vendors may update their own business profile again.
+create policy "Approved vendors can update business profile"
+  on public.vendor_applications
+  for update
+  to authenticated
+  using ((auth.uid() = user_id) and (status = 'approved'::text))
+  with check (
+    (auth.uid() = user_id)
+    and (status = 'approved'::text)
+    and exists (select 1 from profiles where profiles.id = auth.uid() and profiles.role = 'vendor'::user_role)
+  );
