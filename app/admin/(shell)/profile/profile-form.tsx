@@ -25,6 +25,7 @@ import { updateProfile, uploadAvatar, updatePassword, getNotificationPreferences
 import type { User } from "@/lib/types/user"
 import { Switch } from "@/components/ui/switch"
 import { phoneField } from "@/lib/validation/phone"
+import { AVATAR_EXTENSIONS, AVATAR_TYPE_ERROR } from "@/lib/storage/avatar"
 
 const profileFormSchema = z.object({
   full_name: z.string().min(2, "Name must be at least 2 characters"),
@@ -141,8 +142,8 @@ export function ProfileForm({ user }: ProfileFormProps) {
     const file = e.target.files?.[0]
     if (!file) return
 
-    if (!file.type.startsWith('image/')) {
-      toast.error('Please select an image file')
+    if (!(file.type in AVATAR_EXTENSIONS)) {
+      toast.error(AVATAR_TYPE_ERROR)
       return
     }
 
@@ -213,7 +214,7 @@ export function ProfileForm({ user }: ProfileFormProps) {
                 <input
                   id="avatar-upload"
                   type="file"
-                  accept="image/*"
+                  accept={Object.keys(AVATAR_EXTENSIONS).join(",")}
                   className="peer sr-only"
                   onChange={handleAvatarUpload}
                   disabled={uploadingAvatar}

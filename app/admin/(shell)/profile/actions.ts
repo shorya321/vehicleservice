@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server"
 import { revalidatePath } from "next/cache"
 import { phoneField, toStoredPhone } from "@/lib/validation/phone"
 import * as z from "zod"
+import { readAvatarFile, replaceAvatar } from "@/lib/storage/avatar-replace"
 
 // Matches passwordFormSchema in profile-form.tsx. Not exported: a "use server"
 // file may only export async functions.
@@ -70,7 +71,7 @@ export async function uploadAvatar(
   formData: FormData
 ): Promise<{ error?: string }> {
   const supabase = await createClient()
-  
+
   try {
     // Verify the user is updating their own profile
     const { data: { user } } = await supabase.auth.getUser()
@@ -78,71 +79,12 @@ export async function uploadAvatar(
       return { error: "Unauthorized" }
     }
 
-    const file = formData.get('file') as File
-    if (!file) {
-      return { error: 'No file provided' }
-    }
+    const checked = readAvatarFile(formData)
+    if ('error' in checked) return { error: checked.error }
 
-    // Delete old avatar if exists
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('avatar_url')
-      .eq('id', userId)
-      .single()
-
-    if (profile?.avatar_url) {
-      // Extract file path from URL
-      const url = new URL(profile.avatar_url)
-      const pathParts = url.pathname.split('/')
-      const bucketIndex = pathParts.indexOf('user-uploads')
-      if (bucketIndex !== -1 && bucketIndex < pathParts.length - 1) {
-        const filePath = pathParts.slice(bucketIndex + 1).join('/')
-        await supabase.storage
-          .from('user-uploads')
-          .remove([filePath])
-      }
-    }
-
-    // Generate unique filename
-    const fileExt = file.name.split('.').pop()
-    const fileName = `${userId}-${Date.now()}.${fileExt}`
-    const filePath = `avatars/${fileName}`
-
-    // Upload to Supabase Storage
-    const { error: uploadError } = await supabase.storage
-      .from('user-uploads')
-      .upload(filePath, file, {
-        cacheControl: '3600',
-        upsert: false
-      })
-
-    if (uploadError) {
-      console.error('Upload error:', uploadError)
-      return { error: 'Failed to upload file' }
-    }
-
-    // Get public URL
-    const { data: { publicUrl } } = supabase.storage
-      .from('user-uploads')
-      .getPublicUrl(filePath)
-
-    // Update user profile with new avatar URL
-    const { error: updateError } = await supabase
-      .from('profiles')
-      .update({ 
-        avatar_url: publicUrl,
-        updated_at: new Date().toISOString()
-      })
-      .eq('id', userId)
-
-    if (updateError) {
-      // Try to delete uploaded file
-      await supabase.storage
-        .from('user-uploads')
-        .remove([filePath])
-      
-      return { error: 'Failed to update profile' }
-    }
+    // Uploads first and deletes the old photo only once the profile shows the new one.
+    const result = await replaceAvatar(supabase, user.id, checked.file)
+    if ('error' in result) return { error: result.error }
 
     revalidatePath('/admin/profile')
     return {}

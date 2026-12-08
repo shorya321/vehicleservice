@@ -5,6 +5,7 @@ import Image from "next/image"
 import { Camera } from "lucide-react"
 import { toast } from "sonner"
 import { uploadAvatar } from "@/app/account/actions"
+import { AVATAR_EXTENSIONS, AVATAR_TYPE_ERROR } from "@/lib/storage/avatar"
 
 interface AvatarUploadProps {
   userId: string
@@ -28,8 +29,8 @@ export function AvatarUpload({ userId, fullName, email, avatarUrl: initialUrl }:
     const file = e.target.files?.[0]
     if (!file) return
 
-    if (!file.type.startsWith("image/")) {
-      toast.error("Please select an image file")
+    if (!(file.type in AVATAR_EXTENSIONS)) {
+      toast.error(AVATAR_TYPE_ERROR)
       return
     }
 
@@ -79,7 +80,7 @@ export function AvatarUpload({ userId, fullName, email, avatarUrl: initialUrl }:
         >
           <input
             type="file"
-            accept="image/*"
+            accept={Object.keys(AVATAR_EXTENSIONS).join(",")}
             className="sr-only"
             onChange={handleAvatarUpload}
             disabled={isUploading}

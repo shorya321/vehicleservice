@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Upload, X, Loader2 } from "lucide-react"
 import { uploadUserPhoto, deleteUserPhoto } from "../../actions"
 import { useRouter } from "next/navigation"
+import { AVATAR_EXTENSIONS, AVATAR_TYPE_ERROR } from "@/lib/storage/avatar"
 
 interface PhotoUploadFormProps {
   user: User
@@ -36,8 +37,8 @@ export function PhotoUploadForm({ user }: PhotoUploadFormProps) {
     if (!file) return
 
     // Validate file type
-    if (!file.type.startsWith('image/')) {
-      setError('Please select an image file')
+    if (!(file.type in AVATAR_EXTENSIONS)) {
+      setError(AVATAR_TYPE_ERROR)
       return
     }
 
@@ -117,7 +118,7 @@ export function PhotoUploadForm({ user }: PhotoUploadFormProps) {
             <input
               id="photo-upload"
               type="file"
-              accept="image/*"
+              accept={Object.keys(AVATAR_EXTENSIONS).join(",")}
               className="peer sr-only"
               onChange={handleFileSelect}
               disabled={uploading || deleting}

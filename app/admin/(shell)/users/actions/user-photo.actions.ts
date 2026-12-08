@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server"
 import { revalidatePath } from "next/cache"
 import { logUserActivity } from "./user-activity.actions"
+import { readAvatarFile, replaceAvatar } from "@/lib/storage/avatar-replace"
 
 export async function uploadUserPhoto(
   userId: string, 
@@ -27,57 +28,18 @@ export async function uploadUserPhoto(
       return { error: 'Only admins can upload user photos' }
     }
 
-    const file = formData.get('file') as File
-    if (!file) {
-      return { error: 'No file provided' }
-    }
+    const checked = readAvatarFile(formData)
+    if ('error' in checked) return { error: checked.error }
 
-    // Generate unique filename
-    const fileExt = file.name.split('.').pop()
-    const fileName = `${userId}-${Date.now()}.${fileExt}`
-    const filePath = `avatars/${fileName}`
-
-    // Upload to Supabase Storage
-    const { error: uploadError } = await supabase.storage
-      .from('user-uploads')
-      .upload(filePath, file, {
-        cacheControl: '3600',
-        upsert: false
-      })
-
-    if (uploadError) {
-      console.error('Upload error:', uploadError)
-      return { error: 'Failed to upload file' }
-    }
-
-    // Get public URL
-    const { data: { publicUrl } } = supabase.storage
-      .from('user-uploads')
-      .getPublicUrl(filePath)
-
-    // Update user profile with new avatar URL
-    const { error: updateError } = await supabase
-      .from('profiles')
-      .update({ 
-        avatar_url: publicUrl,
-        updated_at: new Date().toISOString()
-      })
-      .eq('id', userId)
-
-    if (updateError) {
-      // Try to delete uploaded file
-      await supabase.storage
-        .from('user-uploads')
-        .remove([filePath])
-      
-      return { error: 'Failed to update profile' }
-    }
+    // Uploads first and deletes the user's old photo only once the profile shows the new one.
+    const result = await replaceAvatar(supabase, userId, checked.file)
+    if ('error' in result) return { error: result.error }
 
     // Log activity
     await logUserActivity(
-      userId, 
-      'avatar_uploaded', 
-      { uploaded_by: currentUser.user.id, file_path: filePath }
+      userId,
+      'avatar_uploaded',
+      { uploaded_by: currentUser.user.id, file_path: result.path }
     )
 
     revalidatePath('/admin/users')
