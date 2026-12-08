@@ -135,6 +135,8 @@ export function ImageUpload({
                   src={image}
                   alt={`Image ${index + 1}`}
                   fill
+                  // One cell of the preview grid: 2 columns, 3 from md, 4 from lg.
+                  sizes="(min-width: 1024px) 25vw, (min-width: 768px) 33vw, 50vw"
                   className="object-cover"
                 />
                 {!disabled && !uploading && (

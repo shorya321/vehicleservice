@@ -4,6 +4,12 @@ import { BusinessProfileForm } from "./components/business-profile-form"
 import { requireVendor } from "@/lib/auth/user-actions"
 import { Breadcrumb } from '@/components/ui/breadcrumb'
 import { getSiteSettings } from '@/lib/site-settings/server'
+import type { Metadata } from "next"
+
+export const metadata: Metadata = {
+  title: "Business Profile - Vendor Portal",
+  description: "Your business details and documents",
+}
 
 export default async function VendorProfilePage() {
   const user = await requireVendor()

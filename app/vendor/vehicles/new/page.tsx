@@ -6,6 +6,12 @@ import { Button } from "@/components/ui/button"
 import { requireVendor } from "@/lib/auth/user-actions"
 import { VehicleForm } from "../components/vehicle-form"
 import { Breadcrumb } from '@/components/ui/breadcrumb'
+import type { Metadata } from "next"
+
+export const metadata: Metadata = {
+  title: "Add Vehicle - Vendor Portal",
+  description: "Add a vehicle to your fleet",
+}
 
 export default async function NewVehiclePage() {
   const user = await requireVendor()

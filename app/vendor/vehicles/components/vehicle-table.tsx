@@ -149,6 +149,9 @@ export function VehicleTable({
                         src={vehicle.primary_image_url}
                         alt={`${vehicle.make} ${vehicle.model}`}
                         fill
+                        // The thumbnail is 64px wide (w-16); without sizes the browser
+                        // downloads a full-screen-width image for it.
+                        sizes="64px"
                         className="object-cover"
                       />
                     ) : (

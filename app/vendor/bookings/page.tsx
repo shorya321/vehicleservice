@@ -9,6 +9,8 @@ import { Calendar, Car, CheckCircle, Clock, XCircle } from 'lucide-react'
 import { AnimatedCard } from '@/components/ui/animated-card'
 import { FilterToggle } from '@/components/admin/ui/filter-toggle'
 import { Breadcrumb } from '@/components/ui/breadcrumb'
+import { bookingToday } from '@/lib/utils/timezone'
+import { isTodaysPickup } from '@/lib/vendor/bookings/todays-pickups'
 
 export const metadata: Metadata = {
   title: 'Assigned Bookings - Vendor',
@@ -48,6 +50,7 @@ export default async function VendorBookingsPage({ searchParams }: VendorBooking
   const bookings = await getVendorAssignedBookings(filters)
   
   // Calculate stats
+  const todayInDubai = bookingToday()
   const stats = {
     total: bookings.length,
     pending: bookings.filter(b => b.status === 'pending').length,
@@ -56,12 +59,9 @@ export default async function VendorBookingsPage({ searchParams }: VendorBooking
     expired: bookings.filter(b => b.status === 'pending' && b.pickup_time_reached).length,
     accepted: bookings.filter(b => b.status === 'accepted').length,
     completed: bookings.filter(b => b.status === 'completed').length,
-    today: bookings.filter(b => {
-      if (!b.booking || !b.booking.pickup_datetime) return false
-      const pickupDate = new Date(b.booking.pickup_datetime)
-      const today = new Date()
-      return pickupDate.toDateString() === today.toDateString()
-    }).length,
+    // Dubai day, and only trips still happening (vendor audit #13). toDateString() here
+    // compared UTC days on the server.
+    today: bookings.filter(b => isTodaysPickup(b, todayInDubai)).length,
   }
   
   return (

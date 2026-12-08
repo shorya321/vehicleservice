@@ -24,6 +24,12 @@ import { BookingPipelineChart } from "./components/booking-pipeline-chart"
 import { DriverPerformance } from "./components/driver-performance"
 import { Breadcrumb } from '@/components/ui/breadcrumb'
 import { formatCurrency } from "@/lib/utils"
+import type { Metadata } from "next"
+
+export const metadata: Metadata = {
+  title: "Dashboard - Vendor Portal",
+  description: "Your bookings, earnings and fleet at a glance",
+}
 
 export default async function VendorDashboard() {
   const user = await requireVendor()
