@@ -18,6 +18,10 @@ import {
 } from '@/lib/vendor/direct-bookings/schema'
 import { getDirectBookingEmailPayload } from '@/lib/vendor/direct-bookings/email-payload'
 import {
+  directCompletionAllowed,
+  EARLY_COMPLETION_MESSAGE,
+} from '@/lib/vendor/direct-bookings/completion'
+import {
   sendDirectBookingCustomerCancelledEmail,
   sendDirectBookingCustomerConfirmationEmail,
   sendDirectBookingCustomerStatusUpdateEmail,
@@ -538,6 +542,11 @@ export async function createDirectBooking(
     const parsed = directBookingMutationSchema.safeParse(input)
     if (!parsed.success) return { error: firstIssueMessage(parsed.error) }
 
+    // Completed before pickup would release the vehicle and driver (vendor audit follow-up #1).
+    if (!directCompletionAllowed(parsed.data.booking_status, toWindow(parsed.data).start.toISOString(), Date.now())) {
+      return { error: EARLY_COMPLETION_MESSAGE }
+    }
+
     const { vendorId, userId } = await getCurrentVendorContext()
 
     // New bookings are paused while suspended (the insert trigger refuses it too).
@@ -614,6 +623,12 @@ export async function updateDirectBooking(
   try {
     const parsed = directBookingMutationSchema.safeParse(input)
     if (!parsed.success) return { error: firstIssueMessage(parsed.error) }
+
+    // Checked on the submitted pickup, so moving a completed trip into the future is
+    // refused too (vendor audit follow-up #1).
+    if (!directCompletionAllowed(parsed.data.booking_status, toWindow(parsed.data).start.toISOString(), Date.now())) {
+      return { error: EARLY_COMPLETION_MESSAGE }
+    }
 
     const vendorId = await getCurrentVendorId()
 
@@ -700,10 +715,19 @@ export async function updateDirectBookingStatus(
     // read before the write for the notification to say what changed.
     const { data: previous } = await supabase
       .from('vendor_direct_bookings')
-      .select('booking_status')
+      .select('booking_status, pickup_datetime')
       .eq('id', id)
       .eq('vendor_id', vendorId)
       .maybeSingle()
+
+    // Completed needs the pickup time, so it fails closed when the row cannot be read
+    // (vendor audit follow-up #1). Other statuses keep the old best-effort read.
+    if (status === 'completed') {
+      if (!previous) return { error: 'Could not find this booking. Refresh the page and try again.' }
+      if (!directCompletionAllowed(status, previous.pickup_datetime, Date.now())) {
+        return { error: EARLY_COMPLETION_MESSAGE }
+      }
+    }
 
     const { error } = await supabase
       .from('vendor_direct_bookings')

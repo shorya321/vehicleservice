@@ -1,10 +1,11 @@
 'use client'
 
-import { bookingToday } from "@/lib/utils/timezone"
+import { bookingToday, bookingWallClockToUtc } from "@/lib/utils/timezone"
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
+import { z } from 'zod'
 import { format, parse } from 'date-fns'
 import { toast } from 'sonner'
 import { Loader2 } from 'lucide-react'
@@ -51,10 +52,31 @@ import {
 } from '@/lib/vendor/direct-bookings/schema'
 import type { VendorFleetOptions } from '@/lib/vendor/direct-bookings/types'
 import {
+  directCompletionAllowed,
+  EARLY_COMPLETION_MESSAGE,
+} from '@/lib/vendor/direct-bookings/completion'
+import {
   createDirectBooking,
   getFleetAvailabilityForWindow,
   updateDirectBooking,
 } from '../actions'
+
+/**
+ * The server refuses Completed before pickup (vendor audit follow-up #1). Checking it here
+ * too puts the reason under the status field instead of in a toast. It runs on validation,
+ * so "now" is read at submit time, not at render.
+ */
+const formSchema = directBookingFormSchema.superRefine((values, ctx) => {
+  let pickup: string
+  try {
+    pickup = bookingWallClockToUtc(values.pickup_date, values.pickup_time).toISOString()
+  } catch {
+    return // An invalid date or time already has its own field error.
+  }
+  if (!directCompletionAllowed(values.booking_status, pickup, Date.now())) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['booking_status'], message: EARLY_COMPLETION_MESSAGE })
+  }
+})
 
 /** Sentinel for "not set". Radix Select cannot hold an empty string value. */
 const NONE = 'none'
@@ -93,7 +115,7 @@ export function DirectBookingForm({
   const requestSeq = useRef(0)
 
   const form = useForm<DirectBookingFormValues>({
-    resolver: zodResolver(directBookingFormSchema),
+    resolver: zodResolver(formSchema),
     defaultValues: {
       customer_name: '',
       customer_phone: '',

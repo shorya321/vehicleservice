@@ -43,6 +43,7 @@ import {
   type DirectBookingStatus,
 } from '@/lib/vendor/direct-bookings/schema'
 import type { DirectBookingRow } from '@/lib/vendor/direct-bookings/types'
+import { directCompletionAllowed } from '@/lib/vendor/direct-bookings/completion'
 import {
   bulkDeleteDirectBookings,
   deleteDirectBooking,
@@ -63,6 +64,9 @@ export function DirectBookingsTable({ bookings }: DirectBookingsTableProps) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [selected, setSelected] = useState<Set<string>>(new Set())
+  // Read when a row menu opens, so Completed unlocks at pickup without a reload. The
+  // server enforces the same rule; this only explains it (vendor audit follow-up #1).
+  const [menuOpenedAt, setMenuOpenedAt] = useState(0)
   const [pendingDelete, setPendingDelete] = useState<{
     ids: string[]
     label: string
@@ -230,7 +234,7 @@ export function DirectBookingsTable({ bookings }: DirectBookingsTableProps) {
                   <BookingStatusBadge status={booking.booking_status} />
                 </TableCell>
                 <TableCell>
-                  <DropdownMenu>
+                  <DropdownMenu onOpenChange={(open) => open && setMenuOpenedAt(Date.now())}>
                     <DropdownMenuTrigger asChild>
                       <Button variant="ghost" size="icon" disabled={isPending}>
                         <MoreHorizontal className="h-4 w-4" />
@@ -252,14 +256,21 @@ export function DirectBookingsTable({ bookings }: DirectBookingsTableProps) {
                       {BOOKING_STATUSES.filter(
                         (status) =>
                           status !== 'cancelled' && status !== booking.booking_status
-                      ).map((status) => (
-                        <DropdownMenuItem
-                          key={status}
-                          onClick={() => handleStatusChange(booking.id, status)}
-                        >
-                          {BOOKING_STATUS_LABELS[status]}
-                        </DropdownMenuItem>
-                      ))}
+                      ).map((status) => {
+                        const blocked = !directCompletionAllowed(status, booking.pickup_datetime, menuOpenedAt)
+                        return (
+                          <DropdownMenuItem
+                            key={status}
+                            disabled={blocked}
+                            onClick={() => handleStatusChange(booking.id, status)}
+                          >
+                            {BOOKING_STATUS_LABELS[status]}
+                            {blocked && (
+                              <span className="ml-auto pl-3 text-xs text-muted-foreground">after pickup</span>
+                            )}
+                          </DropdownMenuItem>
+                        )
+                      })}
                       <DropdownMenuSeparator />
                       <DropdownMenuItem
                         className="text-destructive focus:text-destructive"
