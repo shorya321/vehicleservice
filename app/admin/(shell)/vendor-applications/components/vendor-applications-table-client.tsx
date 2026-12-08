@@ -37,6 +37,7 @@ import { MoreHorizontal, Eye, Trash2, ClipboardList } from 'lucide-react'
 import { Checkbox } from '@/components/ui/checkbox'
 import { toast } from 'sonner'
 import { deleteVendorApplication } from '../actions'
+import { unwrapAdminResult } from '@/lib/admin/actions/unwrap'
 import { BulkActionsBar } from './bulk-actions-bar'
 import { EmptyState } from '@/components/ui/empty-state'
 
@@ -90,11 +91,11 @@ export function VendorApplicationsTableClient({
   const handleDelete = async () => {
     if (!deletingId) return
     try {
-      await deleteVendorApplication(deletingId)
+      unwrapAdminResult(await deleteVendorApplication(deletingId))
       toast.success('Application deleted')
       router.refresh()
-    } catch {
-      toast.error('Failed to delete application')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to delete application')
     } finally {
       setDeletingId(null)
     }

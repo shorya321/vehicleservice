@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { toast } from "sonner"
 import { bulkDeleteAddons, bulkToggleAddonStatus } from "../actions"
+import { unwrapAdminResult } from '@/lib/admin/actions/unwrap'
 import { useRouter } from "next/navigation"
 
 interface BulkActionsBarProps {
@@ -67,7 +68,7 @@ export function BulkActionsBar({ selectedCount, selectedIds, onClearSelection }:
 
     setLoading(true)
     try {
-      await bulkToggleAddonStatus(selectedIds, true)
+      unwrapAdminResult(await bulkToggleAddonStatus(selectedIds, true))
       toast.success(`${selectedCount} addon${selectedCount > 1 ? 's' : ''} activated`)
       onClearSelection()
       router.refresh()
@@ -88,7 +89,7 @@ export function BulkActionsBar({ selectedCount, selectedIds, onClearSelection }:
         if ('error' in result) throw new Error(result.error)
         toast.success(`${selectedCount} addon${selectedCount > 1 ? 's' : ''} deleted`)
       } else if (confirmAction.type === 'deactivate') {
-        await bulkToggleAddonStatus(selectedIds, false)
+        unwrapAdminResult(await bulkToggleAddonStatus(selectedIds, false))
         toast.success(`${selectedCount} addon${selectedCount > 1 ? 's' : ''} deactivated`)
       }
       onClearSelection()

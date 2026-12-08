@@ -21,6 +21,7 @@ import { Switch } from "@/components/ui/switch"
 import { toast } from "sonner"
 import { Loader2 } from "lucide-react"
 import { createBlogCategory, updateBlogCategory, BlogCategory, BlogCategoryFormData } from "../actions"
+import { unwrapAdminResult } from '@/lib/admin/actions/unwrap'
 import { ImageUpload } from "@/app/admin/(shell)/vehicle-types/components/image-upload"
 import { IMAGE_ALT_MAX } from "@/lib/blog/image-alt"
 
@@ -89,10 +90,10 @@ export function BlogCategoryForm({ category }: CategoryFormProps) {
       }
 
       if (category) {
-        await updateBlogCategory(category.id, formData)
+        unwrapAdminResult(await updateBlogCategory(category.id, formData))
         toast.success("Category updated successfully")
       } else {
-        await createBlogCategory(formData)
+        unwrapAdminResult(await createBlogCategory(formData))
         toast.success("Category created successfully")
       }
       router.push("/admin/blog/categories")

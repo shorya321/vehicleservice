@@ -109,13 +109,15 @@ export function VehicleTypeForm({ vehicleType, categories }: VehicleTypeFormProp
         existingImage: !imageBase64 && imagePreview ? imagePreview : null,
       }
 
-      if (vehicleType) {
-        await updateVehicleType(vehicleType.id, formData)
-        toast.success("Vehicle type updated successfully")
-      } else {
-        await createVehicleType(formData)
-        toast.success("Vehicle type created successfully")
+      // A refusal comes back as { error }: a thrown message is hidden in production.
+      const result = vehicleType
+        ? await updateVehicleType(vehicleType.id, formData)
+        : await createVehicleType(formData)
+      if ('error' in result) {
+        toast.error(result.error)
+        return
       }
+      toast.success(vehicleType ? "Vehicle type updated successfully" : "Vehicle type created successfully")
       router.push("/admin/vehicle-types")
       router.refresh()
     } catch (error) {

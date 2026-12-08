@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { toast } from "sonner"
 import { BlogCategory, deleteBlogCategory, toggleBlogCategoryStatus } from "../actions"
+import { unwrapAdminResult } from '@/lib/admin/actions/unwrap'
 import { BulkActionsBar } from "./bulk-actions-bar"
 import { EmptyState } from "@/components/ui/empty-state"
 
@@ -85,11 +86,11 @@ export function BlogCategoriesTable({ categories }: CategoriesTableProps) {
   const handleToggleStatus = async (id: string, isActive: boolean) => {
     setTogglingId(id)
     try {
-      await toggleBlogCategoryStatus(id, isActive)
+      unwrapAdminResult(await toggleBlogCategoryStatus(id, isActive))
       toast.success(`Category ${isActive ? 'activated' : 'deactivated'} successfully`)
       router.refresh()
     } catch (error) {
-      toast.error("Failed to update category status")
+      toast.error(error instanceof Error ? error.message : "Failed to update category status")
     } finally {
       setTogglingId(null)
     }

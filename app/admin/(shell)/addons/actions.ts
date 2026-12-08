@@ -1,5 +1,6 @@
 'use server'
 
+import { AdminActionError, runAdminAction, type AdminActionResult } from '@/lib/admin/actions/action-result'
 import { createClient } from '@/lib/supabase/server'
 import { requireAdmin } from '@/lib/auth/actions'
 import { revalidatePath } from 'next/cache'
@@ -136,63 +137,79 @@ export interface AddonFormData {
   child_age_max: number | null
 }
 
-export async function createAddon(data: AddonFormData) {
-  await requireAdmin()
-  const supabase = await createClient()
-
-  const { error } = await supabase
-    .from('addons')
-    .insert({
-      name: data.name,
-      description: data.description || null,
-      icon: data.icon,
-      price: data.price,
-      pricing_type: data.pricing_type,
-      max_quantity: data.max_quantity,
-      category: data.category,
-      display_order: data.display_order || 0,
-      is_active: data.is_active,
-      requires_child_age: data.requires_child_age ?? false,
-      child_age_min: data.child_age_min ?? null,
-      child_age_max: data.child_age_max ?? null
-    })
-
-  if (error) {
-    throw new Error(error.message)
+/** A refused add-on write, in words the admin can act on (admin audit #4). */
+function addonSaveMessage(error: { code?: string; message: string }, fallback: string): string {
+  if (error.code === '23514' && error.message.includes('addons_child_age_band_valid')) {
+    return 'Set both child ages between 0 and 12, with the minimum not above the maximum.'
   }
-
-  revalidatePath('/admin/addons')
+  return fallback
 }
 
-export async function updateAddon(id: string, data: AddonFormData) {
-  await requireAdmin()
-  const supabase = await createClient()
+export async function createAddon(data: AddonFormData): Promise<AdminActionResult<{ success: true }>> {
+  return runAdminAction('createAddon', 'Could not create the add-on. Please try again.', async () => {
+    await requireAdmin()
+    const supabase = await createClient()
 
-  const { error } = await supabase
-    .from('addons')
-    .update({
-      name: data.name,
-      description: data.description || null,
-      icon: data.icon,
-      price: data.price,
-      pricing_type: data.pricing_type,
-      max_quantity: data.max_quantity,
-      category: data.category,
-      display_order: data.display_order || 0,
-      is_active: data.is_active,
-      requires_child_age: data.requires_child_age ?? false,
-      child_age_min: data.child_age_min ?? null,
-      child_age_max: data.child_age_max ?? null,
-      updated_at: new Date().toISOString()
-    })
-    .eq('id', id)
+    const { error } = await supabase
+      .from('addons')
+      .insert({
+        name: data.name,
+        description: data.description || null,
+        icon: data.icon,
+        price: data.price,
+        pricing_type: data.pricing_type,
+        max_quantity: data.max_quantity,
+        category: data.category,
+        display_order: data.display_order || 0,
+        is_active: data.is_active,
+        requires_child_age: data.requires_child_age ?? false,
+        child_age_min: data.child_age_min ?? null,
+        child_age_max: data.child_age_max ?? null
+      })
 
-  if (error) {
-    throw new Error(error.message)
-  }
+    if (error) {
+      console.error('Add-on create failed:', error)
+      throw new AdminActionError(addonSaveMessage(error, 'Could not create the add-on. Please try again.'))
+    }
 
-  revalidatePath('/admin/addons')
-  revalidatePath(`/admin/addons/${id}/edit`)
+    revalidatePath('/admin/addons')
+    return { success: true as const }
+  })
+}
+
+export async function updateAddon(id: string, data: AddonFormData): Promise<AdminActionResult<{ success: true }>> {
+  return runAdminAction('updateAddon', 'Could not update the add-on. Please try again.', async () => {
+    await requireAdmin()
+    const supabase = await createClient()
+
+    const { error } = await supabase
+      .from('addons')
+      .update({
+        name: data.name,
+        description: data.description || null,
+        icon: data.icon,
+        price: data.price,
+        pricing_type: data.pricing_type,
+        max_quantity: data.max_quantity,
+        category: data.category,
+        display_order: data.display_order || 0,
+        is_active: data.is_active,
+        requires_child_age: data.requires_child_age ?? false,
+        child_age_min: data.child_age_min ?? null,
+        child_age_max: data.child_age_max ?? null,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', id)
+
+    if (error) {
+      console.error('Add-on update failed:', error)
+      throw new AdminActionError(addonSaveMessage(error, 'Could not update the add-on. Please try again.'))
+    }
+
+    revalidatePath('/admin/addons')
+    revalidatePath(`/admin/addons/${id}/edit`)
+    return { success: true as const }
+  })
 }
 
 export async function deleteAddon(id: string): Promise<{ success: true } | { error: string }> {
@@ -222,23 +239,27 @@ export async function deleteAddon(id: string): Promise<{ success: true } | { err
   return { success: true }
 }
 
-export async function toggleAddonStatus(id: string, isActive: boolean) {
-  await requireAdmin()
-  const supabase = await createClient()
+export async function toggleAddonStatus(id: string, isActive: boolean): Promise<AdminActionResult<{ success: true }>> {
+  return runAdminAction('toggleAddonStatus', 'Could not change the add-on status. Please try again.', async () => {
+    await requireAdmin()
+    const supabase = await createClient()
 
-  const { error } = await supabase
-    .from('addons')
-    .update({
-      is_active: isActive,
-      updated_at: new Date().toISOString()
-    })
-    .eq('id', id)
+    const { error } = await supabase
+      .from('addons')
+      .update({
+        is_active: isActive,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', id)
 
-  if (error) {
-    throw new Error(error.message)
-  }
+    if (error) {
+      console.error('Add-on status change failed:', error)
+      throw new AdminActionError('Could not change the add-on status. Please try again.')
+    }
 
-  revalidatePath('/admin/addons')
+    revalidatePath('/admin/addons')
+    return { success: true as const }
+  })
 }
 
 // Get all active addons for booking forms
@@ -316,19 +337,22 @@ export async function bulkDeleteAddons(
   return { success: true, count: deleted?.length ?? 0 }
 }
 
-export async function bulkToggleAddonStatus(ids: string[], isActive: boolean) {
-  await requireAdmin()
-  const supabase = await createClient()
+export async function bulkToggleAddonStatus(ids: string[], isActive: boolean): Promise<AdminActionResult<{ count: number }>> {
+  return runAdminAction('bulkToggleAddonStatus', 'Could not change the status of these add-ons. Please try again.', async () => {
+    await requireAdmin()
+    const supabase = await createClient()
 
-  const { error } = await supabase
-    .from('addons')
-    .update({ is_active: isActive, updated_at: new Date().toISOString() })
-    .in('id', ids)
+    const { error } = await supabase
+      .from('addons')
+      .update({ is_active: isActive, updated_at: new Date().toISOString() })
+      .in('id', ids)
 
-  if (error) {
-    throw new Error(error.message)
-  }
+    if (error) {
+      console.error('Add-on bulk status change failed:', error)
+      throw new AdminActionError('Could not change the status of these add-ons. Please try again.')
+    }
 
-  revalidatePath('/admin/addons')
-  return { count: ids.length }
+    revalidatePath('/admin/addons')
+    return { count: ids.length }
+  })
 }

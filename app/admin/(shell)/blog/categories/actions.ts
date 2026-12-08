@@ -1,5 +1,6 @@
 'use server'
 
+import { AdminActionError, runAdminAction, type AdminActionResult } from '@/lib/admin/actions/action-result'
 import { createClient } from '@/lib/supabase/server'
 import { requireAdmin } from '@/lib/auth/actions'
 import { revalidatePath, updateTag } from 'next/cache'
@@ -128,94 +129,118 @@ export interface BlogCategoryFormData {
   image_alt?: string
 }
 
-export async function createBlogCategory(data: BlogCategoryFormData) {
-  await requireAdmin()
-  const supabase = await createClient()
-
-  let imageUrl: string | null = null
-  if (data.imageBase64) {
-    const uploadResult = await uploadBlogImage(`categories/${data.slug}`, data.imageBase64)
-    if (uploadResult.error) throw new Error(uploadResult.error)
-    imageUrl = uploadResult.imageUrl
+/** A refused category write, in words the admin can act on (admin audit #4). */
+function categorySaveMessage(error: { code?: string; message: string }, fallback: string): string {
+  if (error.code === '23505' && error.message.includes('blog_categories_slug_key')) {
+    return 'A category with this slug already exists. Use a different slug.'
   }
-
-  const { error } = await supabase
-    .from('blog_categories')
-    .insert({
-      name: data.name,
-      slug: data.slug.toLowerCase(),
-      description: data.description || null,
-      image_url: imageUrl,
-      image_alt: normaliseImageAlt(data.image_alt, imageUrl),
-      sort_order: data.sort_order || null,
-      is_active: data.is_active,
-    })
-
-  if (error) {
-    console.error('[Blog] Error creating category:', error)
-    throw new Error(error.message)
-  }
-
-  revalidatePath('/admin/blog/categories')
-  updateTag('blog-categories')
+  return fallback
 }
 
-export async function updateBlogCategory(id: string, data: BlogCategoryFormData) {
-  await requireAdmin()
-  const supabase = await createClient()
+export async function createBlogCategory(data: BlogCategoryFormData): Promise<AdminActionResult<{ success: true }>> {
+  return runAdminAction('createBlogCategory', 'Could not create the category. Please try again.', async () => {
+    await requireAdmin()
+    const supabase = await createClient()
 
-  // Read the current image before overwriting it, so the old storage object can
-  // be cleaned up once the update commits. The form only sends back
-  // `existingImage` when the image is unchanged, so it can't be relied on here.
-  const { data: existing } = await supabase
-    .from('blog_categories')
-    .select('image_url')
-    .eq('id', id)
-    .single()
+    // Checked before the upload, so a refused category never leaves a photo behind.
+    const imageAlt = normaliseImageAlt(data.image_alt, data.imageBase64 || null)
 
-  let imageUrl = data.existingImage || null
-  if (data.imageBase64) {
-    const uploadResult = await uploadBlogImage(`categories/${data.slug}`, data.imageBase64)
-    if (uploadResult.error) throw new Error(uploadResult.error)
-    imageUrl = uploadResult.imageUrl
-  }
-
-  const { error } = await supabase
-    .from('blog_categories')
-    .update({
-      name: data.name,
-      slug: data.slug.toLowerCase(),
-      description: data.description || null,
-      image_url: imageUrl,
-      image_alt: normaliseImageAlt(data.image_alt, imageUrl),
-      sort_order: data.sort_order || null,
-      is_active: data.is_active,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', id)
-
-  if (error) {
-    console.error('[Blog] Error updating category:', error)
-    throw new Error(error.message)
-  }
-
-  // Only after the row commits, and only if nothing else still points at it.
-  // Legacy uploads used a fixed per-slug path, so an old URL could in principle
-  // be shared by a duplicated record.
-  if (existing?.image_url && existing.image_url !== imageUrl) {
-    const { count } = await supabase
-      .from('blog_categories')
-      .select('id', { count: 'exact', head: true })
-      .eq('image_url', existing.image_url)
-
-    if (count === 0) {
-      await deleteAdminImageByUrl(existing.image_url, 'vehicles')
+    let imageUrl: string | null = null
+    if (data.imageBase64) {
+      const uploadResult = await uploadBlogImage(`categories/${data.slug}`, data.imageBase64)
+      if (uploadResult.error) throw new AdminActionError(uploadResult.error)
+      imageUrl = uploadResult.imageUrl
     }
-  }
 
-  revalidatePath('/admin/blog/categories')
-  revalidatePath(`/admin/blog/categories/${id}/edit`)
-  updateTag('blog-categories')
+    const { error } = await supabase
+      .from('blog_categories')
+      .insert({
+        name: data.name,
+        slug: data.slug.toLowerCase(),
+        description: data.description || null,
+        image_url: imageUrl,
+        image_alt: imageUrl ? imageAlt : null,
+        sort_order: data.sort_order || null,
+        is_active: data.is_active,
+      })
+
+    if (error) {
+      console.error('[Blog] Error creating category:', error)
+      // Nothing points at the photo just uploaded.
+      if (imageUrl) await deleteAdminImageByUrl(imageUrl, 'vehicles')
+      throw new AdminActionError(categorySaveMessage(error, 'Could not create the category. Please try again.'))
+    }
+
+    revalidatePath('/admin/blog/categories')
+    updateTag('blog-categories')
+    return { success: true as const }
+  })
+}
+
+export async function updateBlogCategory(id: string, data: BlogCategoryFormData): Promise<AdminActionResult<{ success: true }>> {
+  return runAdminAction('updateBlogCategory', 'Could not update the category. Please try again.', async () => {
+    await requireAdmin()
+    const supabase = await createClient()
+
+    // Read the current image before overwriting it, so the old storage object can
+    // be cleaned up once the update commits. The form only sends back
+    // `existingImage` when the image is unchanged, so it can't be relied on here.
+    const { data: existing } = await supabase
+      .from('blog_categories')
+      .select('image_url')
+      .eq('id', id)
+      .single()
+
+    // Checked before the upload, so a refused save never leaves a photo behind.
+    const imageAlt = normaliseImageAlt(data.image_alt, data.imageBase64 || data.existingImage || null)
+
+    let imageUrl = data.existingImage || null
+    if (data.imageBase64) {
+      const uploadResult = await uploadBlogImage(`categories/${data.slug}`, data.imageBase64)
+      if (uploadResult.error) throw new AdminActionError(uploadResult.error)
+      imageUrl = uploadResult.imageUrl
+    }
+
+    const { error } = await supabase
+      .from('blog_categories')
+      .update({
+        name: data.name,
+        slug: data.slug.toLowerCase(),
+        description: data.description || null,
+        image_url: imageUrl,
+        image_alt: imageUrl ? imageAlt : null,
+        sort_order: data.sort_order || null,
+        is_active: data.is_active,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', id)
+
+    if (error) {
+      console.error('[Blog] Error updating category:', error)
+      // Only a photo uploaded by this save; a kept photo is still the category's.
+      if (data.imageBase64 && imageUrl) await deleteAdminImageByUrl(imageUrl, 'vehicles')
+      throw new AdminActionError(categorySaveMessage(error, 'Could not update the category. Please try again.'))
+    }
+
+    // Only after the row commits, and only if nothing else still points at it.
+    // Legacy uploads used a fixed per-slug path, so an old URL could in principle
+    // be shared by a duplicated record.
+    if (existing?.image_url && existing.image_url !== imageUrl) {
+      const { count } = await supabase
+        .from('blog_categories')
+        .select('id', { count: 'exact', head: true })
+        .eq('image_url', existing.image_url)
+
+      if (count === 0) {
+        await deleteAdminImageByUrl(existing.image_url, 'vehicles')
+      }
+    }
+
+    revalidatePath('/admin/blog/categories')
+    revalidatePath(`/admin/blog/categories/${id}/edit`)
+    updateTag('blog-categories')
+    return { success: true as const }
+  })
 }
 
 interface DeleteBlogCategoryResult {
@@ -261,25 +286,28 @@ export async function deleteBlogCategory(id: string): Promise<DeleteBlogCategory
   return {}
 }
 
-export async function toggleBlogCategoryStatus(id: string, isActive: boolean) {
-  await requireAdmin()
-  const supabase = await createClient()
+export async function toggleBlogCategoryStatus(id: string, isActive: boolean): Promise<AdminActionResult<{ success: true }>> {
+  return runAdminAction('toggleBlogCategoryStatus', 'Could not change the category status. Please try again.', async () => {
+    await requireAdmin()
+    const supabase = await createClient()
 
-  const { error } = await supabase
-    .from('blog_categories')
-    .update({
-      is_active: isActive,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', id)
+    const { error } = await supabase
+      .from('blog_categories')
+      .update({
+        is_active: isActive,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', id)
 
-  if (error) {
-    console.error('[Blog] Error toggling category status:', error)
-    throw new Error(error.message)
-  }
+    if (error) {
+      console.error('[Blog] Error toggling category status:', error)
+      throw new AdminActionError('Could not change the category status. Please try again.')
+    }
 
-  revalidatePath('/admin/blog/categories')
-  updateTag('blog-categories')
+    revalidatePath('/admin/blog/categories')
+    updateTag('blog-categories')
+    return { success: true as const }
+  })
 }
 
 export async function bulkDeleteBlogCategories(ids: string[]): Promise<DeleteBlogCategoryResult> {
@@ -322,20 +350,23 @@ export async function bulkDeleteBlogCategories(ids: string[]): Promise<DeleteBlo
   return { count: ids.length }
 }
 
-export async function bulkToggleBlogCategoryStatus(ids: string[], isActive: boolean) {
-  await requireAdmin()
-  const supabase = await createClient()
+export async function bulkToggleBlogCategoryStatus(ids: string[], isActive: boolean): Promise<AdminActionResult<{ count: number }>> {
+  return runAdminAction('bulkToggleBlogCategoryStatus', 'Could not change the status of these categories. Please try again.', async () => {
+    await requireAdmin()
+    const supabase = await createClient()
 
-  const { error } = await supabase
-    .from('blog_categories')
-    .update({ is_active: isActive, updated_at: new Date().toISOString() })
-    .in('id', ids)
+    const { error } = await supabase
+      .from('blog_categories')
+      .update({ is_active: isActive, updated_at: new Date().toISOString() })
+      .in('id', ids)
 
-  if (error) {
-    throw new Error(error.message)
-  }
+    if (error) {
+      console.error('[Blog] Error bulk changing category status:', error)
+      throw new AdminActionError('Could not change the status of these categories. Please try again.')
+    }
 
-  revalidatePath('/admin/blog/categories')
-  updateTag('blog-categories')
-  return { count: ids.length }
+    revalidatePath('/admin/blog/categories')
+    updateTag('blog-categories')
+    return { count: ids.length }
+  })
 }

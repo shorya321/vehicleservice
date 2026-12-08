@@ -87,6 +87,10 @@ export function BulkActionsBar({ selectedCount, selectedIds, onClearSelection }:
     try {
       if (confirmAction.type === 'delete') {
         const result = await bulkDeleteLocations(selectedIds)
+        if ('error' in result) {
+          toast.error(result.error)
+          return
+        }
         toast.success(`Successfully deleted ${result.count} location${result.count > 1 ? 's' : ''}`)
         onClearSelection()
         router.refresh()

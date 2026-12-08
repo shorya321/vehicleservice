@@ -36,6 +36,7 @@ import { MoreHorizontal, Pencil, Trash2, Power, PowerOff, Package } from "lucide
 import * as LucideIcons from "lucide-react"
 import { toast } from "sonner"
 import { Addon, deleteAddon, toggleAddonStatus } from "../actions"
+import { unwrapAdminResult } from '@/lib/admin/actions/unwrap'
 import { BulkActionsBar } from "./bulk-actions-bar"
 import { EmptyState } from "@/components/ui/empty-state"
 import { formatCurrency } from "@/lib/utils"
@@ -80,7 +81,7 @@ export function AddonsTable({ addons }: AddonsTableProps) {
 
   const handleToggleStatus = async (id: string, currentStatus: boolean) => {
     try {
-      await toggleAddonStatus(id, !currentStatus)
+      unwrapAdminResult(await toggleAddonStatus(id, !currentStatus))
       toast.success(`Addon ${currentStatus ? 'deactivated' : 'activated'} successfully`)
       router.refresh()
     } catch (error) {

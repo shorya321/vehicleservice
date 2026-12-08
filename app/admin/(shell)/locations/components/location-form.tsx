@@ -111,11 +111,20 @@ export function LocationForm({ location, mode, locationTypes }: LocationFormProp
   async function onSubmit(values: LocationFormValues) {
     setIsSubmitting(true)
     try {
+      // A refusal comes back as { error }: a thrown message is hidden in production.
       if (mode === 'create') {
-        await createLocation(values as any)
+        const result = await createLocation(values as any)
+        if ('error' in result) {
+          toast.error(result.error)
+          return
+        }
         toast.success(`Location "${values.name}" created successfully`)
       } else if (location?.id) {
-        await updateLocation(location.id, values as any)
+        const result = await updateLocation(location.id, values as any)
+        if ('error' in result) {
+          toast.error(result.error)
+          return
+        }
         toast.success(`Location "${values.name}" updated successfully`)
       }
 

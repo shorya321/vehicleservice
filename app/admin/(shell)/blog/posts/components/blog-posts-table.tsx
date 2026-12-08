@@ -45,6 +45,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { toast } from "sonner"
 import { BlogPostWithRelations, deleteBlogPost, toggleBlogPostFeatured, toggleBlogPostStatus } from "../actions"
+import { unwrapAdminResult } from '@/lib/admin/actions/unwrap'
 import { BulkActionsBar } from "./bulk-actions-bar"
 import { EmptyState } from "@/components/ui/empty-state"
 
@@ -100,7 +101,7 @@ export function BlogPostsTable({ posts }: BlogPostsTableProps) {
   const handleDelete = async () => {
     if (!deletingId) return
     try {
-      await deleteBlogPost(deletingId)
+      unwrapAdminResult(await deleteBlogPost(deletingId))
       toast.success("Blog post deleted successfully")
       router.refresh()
     } catch (error) {
@@ -114,11 +115,11 @@ export function BlogPostsTable({ posts }: BlogPostsTableProps) {
     setTogglingId(id)
     try {
       const newStatus = currentStatus === 'published' ? 'draft' : 'published'
-      await toggleBlogPostStatus(id, newStatus as 'draft' | 'published')
+      unwrapAdminResult(await toggleBlogPostStatus(id, newStatus as 'draft' | 'published'))
       toast.success(`Post ${newStatus === 'published' ? 'published' : 'unpublished'} successfully`)
       router.refresh()
     } catch (error) {
-      toast.error("Failed to update post status")
+      toast.error(error instanceof Error ? error.message : "Failed to update post status")
     } finally {
       setTogglingId(null)
     }
@@ -126,21 +127,21 @@ export function BlogPostsTable({ posts }: BlogPostsTableProps) {
 
   const handleToggleFeatured = async (id: string, isFeatured: boolean) => {
     try {
-      await toggleBlogPostFeatured(id, isFeatured)
+      unwrapAdminResult(await toggleBlogPostFeatured(id, isFeatured))
       toast.success(`Post ${isFeatured ? 'featured' : 'unfeatured'} successfully`)
       router.refresh()
     } catch (error) {
-      toast.error("Failed to update featured status")
+      toast.error(error instanceof Error ? error.message : "Failed to update featured status")
     }
   }
 
   const handleArchive = async (id: string) => {
     try {
-      await toggleBlogPostStatus(id, 'archived')
+      unwrapAdminResult(await toggleBlogPostStatus(id, 'archived'))
       toast.success("Post archived successfully")
       router.refresh()
     } catch (error) {
-      toast.error("Failed to archive post")
+      toast.error(error instanceof Error ? error.message : "Failed to archive post")
     }
   }
 

@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { toast } from "sonner"
 import { bulkDeleteBlogCategories, bulkToggleBlogCategoryStatus } from "../actions"
+import { unwrapAdminResult } from '@/lib/admin/actions/unwrap'
 import { useRouter } from "next/navigation"
 
 interface BulkActionsBarProps {
@@ -67,7 +68,7 @@ export function BulkActionsBar({ selectedCount, selectedIds, onClearSelection }:
 
     setLoading(true)
     try {
-      await bulkToggleBlogCategoryStatus(selectedIds, true)
+      unwrapAdminResult(await bulkToggleBlogCategoryStatus(selectedIds, true))
       toast.success(`${selectedCount} categor${selectedCount > 1 ? 'ies' : 'y'} activated`)
       onClearSelection()
       router.refresh()
@@ -91,7 +92,7 @@ export function BulkActionsBar({ selectedCount, selectedIds, onClearSelection }:
         }
         toast.success(`${selectedCount} categor${selectedCount > 1 ? 'ies' : 'y'} deleted`)
       } else if (confirmAction.type === 'deactivate') {
-        await bulkToggleBlogCategoryStatus(selectedIds, false)
+        unwrapAdminResult(await bulkToggleBlogCategoryStatus(selectedIds, false))
         toast.success(`${selectedCount} categor${selectedCount > 1 ? 'ies' : 'y'} deactivated`)
       }
       onClearSelection()

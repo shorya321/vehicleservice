@@ -1,5 +1,6 @@
 "use server"
 
+import { AdminActionError, runAdminAction, type AdminActionResult } from '@/lib/admin/actions/action-result'
 import { createClient } from "@/lib/supabase/server"
 import {
   LocationFilters,
@@ -93,138 +94,158 @@ export async function getLocations(filters: LocationFilters = {}): Promise<Pagin
   }
 }
 
-export async function createLocation(data: LocationFormData) {
-  const supabase = await createClient()
+export async function createLocation(data: LocationFormData): Promise<AdminActionResult<{ location: { id: string } }>> {
+  return runAdminAction('createLocation', 'Could not create the location. Please try again.', async () => {
+    const supabase = await createClient()
 
-  // Check if user is admin
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) {
-    throw new Error('Unauthorized')
-  }
+    // Check if user is admin
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) {
+      throw new AdminActionError('Your session has ended. Sign in again.')
+    }
 
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single()
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('role')
+      .eq('id', user.id)
+      .single()
 
-  if (profile?.role !== 'admin') {
-    throw new Error('Forbidden: Admin access required')
-  }
+    if (profile?.role !== 'admin') {
+      throw new AdminActionError('Only admins can change locations.')
+    }
 
-  // Generate slug and country_slug
-  const slug = generateSlug(data.name)
-  const country_slug = getCountrySlug(data.country_code)
+    // Generate slug and country_slug
+    const slug = generateSlug(data.name)
+    const country_slug = getCountrySlug(data.country_code)
 
-  const { data: location, error } = await supabase
-    .from('locations')
-    .insert({
-      name: data.name,
-      location_type_id: data.location_type_id,
-      address: data.address,
-      country_code: data.country_code,
-      city: data.city,
-      latitude: data.latitude,
-      longitude: data.longitude,
-      timezone: data.timezone,
-      allow_pickup: data.allow_pickup,
-      allow_dropoff: data.allow_dropoff,
-      is_active: data.is_active,
-      slug,
-      country_slug,
-    })
-    .select('*, location_types(*)')
-    .single()
+    const { data: location, error } = await supabase
+      .from('locations')
+      .insert({
+        name: data.name,
+        location_type_id: data.location_type_id,
+        address: data.address,
+        country_code: data.country_code,
+        city: data.city,
+        latitude: data.latitude,
+        longitude: data.longitude,
+        timezone: data.timezone,
+        allow_pickup: data.allow_pickup,
+        allow_dropoff: data.allow_dropoff,
+        is_active: data.is_active,
+        slug,
+        country_slug,
+      })
+      .select('*, location_types(*)')
+      .single()
 
-  if (error) {
-    console.error('Error creating location:', error)
-    throw new Error('Failed to create location')
-  }
+    if (error) {
+      console.error('Error creating location:', error)
+      throw new AdminActionError(locationSaveMessage(error, 'Could not create the location. Please try again.'))
+    }
 
-  revalidatePath('/admin/locations')
-  return location
+    revalidatePath('/admin/locations')
+    return { location }
+  })
 }
 
-export async function updateLocation(id: string, data: Partial<LocationFormData>) {
-  const supabase = await createClient()
+export async function updateLocation(id: string, data: Partial<LocationFormData>): Promise<AdminActionResult<{ location: { id: string } }>> {
+  return runAdminAction('updateLocation', 'Could not update the location. Please try again.', async () => {
+    const supabase = await createClient()
 
-  // Check if user is admin
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) {
-    throw new Error('Unauthorized')
-  }
+    // Check if user is admin
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) {
+      throw new AdminActionError('Your session has ended. Sign in again.')
+    }
 
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single()
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('role')
+      .eq('id', user.id)
+      .single()
 
-  if (profile?.role !== 'admin') {
-    throw new Error('Forbidden: Admin access required')
-  }
+    if (profile?.role !== 'admin') {
+      throw new AdminActionError('Only admins can change locations.')
+    }
 
-  // Prepare update data. Exclude old type field
-  const { type: _type, ...cleanData } = data as Record<string, unknown>
-  const updateData: Record<string, unknown> = { ...cleanData }
+    // Prepare update data. Exclude old type field
+    const { type: _type, ...cleanData } = data as Record<string, unknown>
+    const updateData: Record<string, unknown> = { ...cleanData }
 
-  // If name is being updated, regenerate slug
-  if (data.name) {
-    updateData.slug = generateSlug(data.name)
-  }
+    // If name is being updated, regenerate slug
+    if (data.name) {
+      updateData.slug = generateSlug(data.name)
+    }
 
-  // If country_code is being updated, regenerate country_slug
-  if (data.country_code) {
-    updateData.country_slug = getCountrySlug(data.country_code)
-  }
+    // If country_code is being updated, regenerate country_slug
+    if (data.country_code) {
+      updateData.country_slug = getCountrySlug(data.country_code)
+    }
 
-  const { data: location, error } = await supabase
-    .from('locations')
-    .update(updateData)
-    .eq('id', id)
-    .select('*, location_types(*)')
-    .single()
+    const { data: location, error } = await supabase
+      .from('locations')
+      .update(updateData)
+      .eq('id', id)
+      .select('*, location_types(*)')
+      .single()
 
-  if (error) {
-    console.error('Error updating location:', error)
-    throw new Error('Failed to update location')
-  }
+    if (error) {
+      console.error('Error updating location:', error)
+      throw new AdminActionError(locationSaveMessage(error, 'Could not update the location. Please try again.'))
+    }
 
-  revalidatePath('/admin/locations')
-  revalidatePath(`/admin/locations/${id}/edit`)
-  return location
+    revalidatePath('/admin/locations')
+    revalidatePath(`/admin/locations/${id}/edit`)
+    return { location }
+  })
 }
 
-export async function deleteLocation(id: string) {
-  const supabase = await createClient()
+export async function deleteLocation(id: string): Promise<AdminActionResult<{ success: true }>> {
+  return runAdminAction('deleteLocation', 'Could not delete the location. Please try again.', async () => {
+    const supabase = await createClient()
 
-  // Check if user is admin
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) {
-    throw new Error('Unauthorized')
-  }
+    // Check if user is admin
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) {
+      throw new AdminActionError('Your session has ended. Sign in again.')
+    }
 
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single()
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('role')
+      .eq('id', user.id)
+      .single()
 
-  if (profile?.role !== 'admin') {
-    throw new Error('Forbidden: Admin access required')
-  }
+    if (profile?.role !== 'admin') {
+      throw new AdminActionError('Only admins can change locations.')
+    }
 
-  const { error } = await supabase
-    .from('locations')
-    .delete()
-    .eq('id', id)
+    const { error } = await supabase
+      .from('locations')
+      .delete()
+      .eq('id', id)
 
-  if (error) {
-    console.error('Error deleting location:', error)
-    throw new Error('Failed to delete location')
-  }
+    if (error) {
+      console.error('Error deleting location:', error)
+      throw new AdminActionError(
+        error.code === '23503'
+          ? 'This location is used by routes, bookings or quotes, so it cannot be deleted. Make it inactive instead.'
+          : 'Could not delete the location. Please try again.'
+      )
+    }
 
-  revalidatePath('/admin/locations')
+    revalidatePath('/admin/locations')
+    return { success: true as const }
+  })
+}
+
+/** A refused location write, in words the admin can act on (admin audit #4). */
+function locationSaveMessage(error: { code?: string; message: string }, fallback: string): string {
+  if (error.code !== '23505') return fallback
+  // The slug is built from the name, so a taken slug means a taken name.
+  if (error.message.includes('idx_locations_slug')) return 'A location with this name already exists. Use a different name.'
+  if (error.message.includes('google_place_id')) return 'This place is already saved as another location.'
+  return fallback
 }
 
 export async function getCountries(): Promise<string[]> {
@@ -245,35 +266,42 @@ export async function getCountries(): Promise<string[]> {
   return uniqueCountries
 }
 
-export async function bulkDeleteLocations(ids: string[]) {
-  const supabase = await createClient()
+export async function bulkDeleteLocations(ids: string[]): Promise<AdminActionResult<{ success: true; count: number }>> {
+  return runAdminAction('bulkDeleteLocations', 'Could not delete these locations. Please try again.', async () => {
+    const supabase = await createClient()
 
-  // Check if user is admin
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) {
-    throw new Error('Unauthorized')
-  }
+    // Check if user is admin
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) {
+      throw new AdminActionError('Your session has ended. Sign in again.')
+    }
 
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single()
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('role')
+      .eq('id', user.id)
+      .single()
 
-  if (profile?.role !== 'admin') {
-    throw new Error('Forbidden: Admin access required')
-  }
+    if (profile?.role !== 'admin') {
+      throw new AdminActionError('Only admins can change locations.')
+    }
 
-  const { error } = await supabase
-    .from('locations')
-    .delete()
-    .in('id', ids)
+    const { error } = await supabase
+      .from('locations')
+      .delete()
+      .in('id', ids)
 
-  if (error) {
-    console.error('Error bulk deleting locations:', error)
-    throw new Error('Failed to delete locations')
-  }
+    if (error) {
+      console.error('Error bulk deleting locations:', error)
+      // One statement: a single location in use refuses the whole delete.
+      throw new AdminActionError(
+        error.code === '23503'
+          ? 'Some of these locations are used by routes, bookings or quotes, so none were deleted. Make them inactive instead.'
+          : 'Could not delete these locations. Please try again.'
+      )
+    }
 
-  revalidatePath('/admin/locations')
-  return { success: true, count: ids.length }
+    revalidatePath('/admin/locations')
+    return { success: true as const, count: ids.length }
+  })
 }

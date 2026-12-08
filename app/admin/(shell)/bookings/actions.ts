@@ -1,5 +1,6 @@
 'use server'
 
+import { AdminActionError, runAdminAction, type AdminActionResult } from '@/lib/admin/actions/action-result'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
@@ -1574,207 +1575,209 @@ export async function assignBookingToVendor(
   vendorId: string,
   notes?: string,
   reassignmentReason?: string
-) {
-  // Every other mutating action here checks for an admin; this one only checked for a session.
-  const auth = await requireAdminAction()
-  if ('error' in auth) {
-    throw new Error(auth.error)
-  }
-
-  const supabase = await createClient()
-
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) {
-    throw new Error('User not authenticated')
-  }
-
-  // Customer bookings go to a vendor only once paid (the UI hides the button too).
-  if (bookingType === 'customer') {
-    const { data: paymentRow, error: paymentError } = await createAdminClient()
-      .from('bookings')
-      .select('payment_status')
-      .eq('id', bookingId)
-      .maybeSingle()
-    if (paymentError || !paymentRow) {
-      throw new Error('Booking not found')
+): Promise<AdminActionResult<{ success: true }>> {
+  return runAdminAction('assignBookingToVendor', 'Could not assign this booking. Please try again.', async () => {
+    // Every other mutating action here checks for an admin; this one only checked for a session.
+    const auth = await requireAdminAction()
+    if ('error' in auth) {
+      throw new AdminActionError(auth.error)
     }
-    const blocked = vendorAssignBlockedReason('customer', paymentRow.payment_status)
-    if (blocked) {
-      throw new Error(blocked)
+
+    const supabase = await createClient()
+
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) {
+      throw new AdminActionError('Your session has expired. Sign in again to continue.')
     }
-  }
 
-  // A suspended vendor takes no new work. The booking_assignments guard refuses it
-  // too; checking first avoids cancelling the current assignment for nothing.
-  if (await isVendorSuspended(vendorId)) {
-    throw new Error(SUSPENDED_VENDOR_ADMIN_MESSAGE)
-  }
-
-  // Create assignment (automatically cancels any existing active assignment)
-  const { cancelledAssignment, error } = await createBookingAssignment({
-    bookingId: bookingType === 'customer' ? bookingId : undefined,
-    businessBookingId: bookingType === 'business' ? bookingId : undefined,
-    vendorId,
-    assignedBy: user.id,
-    cancellationReason: reassignmentReason,
-    notes,
-  })
-
-  if (error) {
-    console.error('Error creating booking assignment:', error)
-    throw new Error('Failed to assign booking to vendor')
-  }
-
-  // If reassignment: clean up old resources and notify previous vendor
-  if (cancelledAssignment) {
-    // Free driver/vehicle schedules if old assignment was accepted
-    if (cancelledAssignment.status === 'accepted') {
-      try {
-        const { AvailabilityService } = await import('@/lib/availability/service')
-        await AvailabilityService.removeSchedule(cancelledAssignment.id)
-      } catch (cleanupError) {
-        console.error('Failed to clean up old assignment resources:', cleanupError)
+    // Customer bookings go to a vendor only once paid (the UI hides the button too).
+    if (bookingType === 'customer') {
+      const { data: paymentRow, error: paymentError } = await createAdminClient()
+        .from('bookings')
+        .select('payment_status')
+        .eq('id', bookingId)
+        .maybeSingle()
+      if (paymentError || !paymentRow) {
+        throw new AdminActionError('This booking no longer exists.')
+      }
+      const blocked = vendorAssignBlockedReason('customer', paymentRow.payment_status)
+      if (blocked) {
+        throw new AdminActionError(blocked)
       }
     }
 
-    // Notify previous vendor (non-blocking)
-    try {
-      const adminClient = createAdminClient()
-      const { data: oldVendor } = await adminClient
-        .from('vendor_applications')
-        .select('business_name, business_email')
-        .eq('id', cancelledAssignment.vendor_id)
-        .single()
+    // A suspended vendor takes no new work. The booking_assignments guard refuses it
+    // too; checking first avoids cancelling the current assignment for nothing.
+    if (await isVendorSuspended(vendorId)) {
+      throw new AdminActionError(SUSPENDED_VENDOR_ADMIN_MESSAGE)
+    }
 
-      if (oldVendor?.business_email) {
-        const bookingDetails = await getBookingDetailsForEmail(bookingId, bookingType)
-        if (bookingDetails) {
-          await sendBookingUnassignmentEmail({
-            vendorName: oldVendor.business_name,
-            vendorEmail: oldVendor.business_email,
+    // Create assignment (automatically cancels any existing active assignment)
+    const { cancelledAssignment, error } = await createBookingAssignment({
+      bookingId: bookingType === 'customer' ? bookingId : undefined,
+      businessBookingId: bookingType === 'business' ? bookingId : undefined,
+      vendorId,
+      assignedBy: user.id,
+      cancellationReason: reassignmentReason,
+      notes,
+    })
+
+    if (error) {
+      console.error('Error creating booking assignment:', error)
+      throw new AdminActionError('Could not assign this booking. Please try again.')
+    }
+
+    // If reassignment: clean up old resources and notify previous vendor
+    if (cancelledAssignment) {
+      // Free driver/vehicle schedules if old assignment was accepted
+      if (cancelledAssignment.status === 'accepted') {
+        try {
+          const { AvailabilityService } = await import('@/lib/availability/service')
+          await AvailabilityService.removeSchedule(cancelledAssignment.id)
+        } catch (cleanupError) {
+          console.error('Failed to clean up old assignment resources:', cleanupError)
+        }
+      }
+
+      // Notify previous vendor (non-blocking)
+      try {
+        const adminClient = createAdminClient()
+        const { data: oldVendor } = await adminClient
+          .from('vendor_applications')
+          .select('business_name, business_email')
+          .eq('id', cancelledAssignment.vendor_id)
+          .single()
+
+        if (oldVendor?.business_email) {
+          const bookingDetails = await getBookingDetailsForEmail(bookingId, bookingType)
+          if (bookingDetails) {
+            await sendBookingUnassignmentEmail({
+              vendorName: oldVendor.business_name,
+              vendorEmail: oldVendor.business_email,
+              bookingReference: bookingDetails.bookingNumber,
+              tripNumber: bookingDetails.tripNumber || undefined,
+              customerName: bookingDetails.customerName,
+              pickupLocation: bookingDetails.pickupAddress,
+              pickupDate: bookingDetails.pickupDate,
+              pickupTime: bookingDetails.pickupTime,
+              reassignmentReason,
+              bookingUrl: `${getAppUrl()}/vendor/bookings`,
+            })
+          }
+        }
+      } catch (emailError) {
+        console.error('Failed to send unassignment email to previous vendor:', emailError)
+      }
+
+      // Notify previous driver if one was assigned (non-blocking)
+      if (cancelledAssignment.driver_id) {
+        try {
+          const driverAdminClient = createAdminClient()
+          const { data: oldDriver } = await driverAdminClient
+            .from('vendor_drivers')
+            .select('first_name, last_name, email')
+            .eq('id', cancelledAssignment.driver_id)
+            .single()
+
+          if (oldDriver?.email) {
+            const { data: oldVendorForDriver } = await driverAdminClient
+              .from('vendor_applications')
+              .select('business_name')
+              .eq('id', cancelledAssignment.vendor_id)
+              .single()
+
+            const driverBookingDetails = await getBookingDetailsForEmail(bookingId, bookingType)
+            if (driverBookingDetails) {
+              await sendDriverBookingUnassignmentEmail({
+                driverName: `${oldDriver.first_name} ${oldDriver.last_name}`,
+                driverEmail: oldDriver.email,
+                bookingReference: driverBookingDetails.bookingNumber,
+                tripNumber: driverBookingDetails.tripNumber || undefined,
+                customerName: driverBookingDetails.customerName,
+                pickupLocation: driverBookingDetails.pickupAddress,
+                pickupDate: driverBookingDetails.pickupDate,
+                pickupTime: driverBookingDetails.pickupTime,
+                reason: reassignmentReason,
+                vendorName: oldVendorForDriver?.business_name || 'Your Company',
+              })
+            }
+          }
+        } catch (driverEmailError) {
+          console.error('Failed to send driver unassignment email (non-critical):', driverEmailError)
+        }
+      }
+    }
+
+    // Send assignment email to new vendor (non-blocking)
+    try {
+      const bookingDetails = await getBookingDetailsForEmail(bookingId, bookingType)
+      if (bookingDetails) {
+        const adminClient = createAdminClient()
+        const { data: vendor } = await adminClient
+          .from('vendor_applications')
+          .select('business_name, business_email')
+          .eq('id', vendorId)
+          .single()
+
+        if (vendor?.business_email) {
+          await sendBookingAssignmentEmail({
+            bookingId,
+            vendorName: vendor.business_name,
+            vendorEmail: vendor.business_email,
             bookingReference: bookingDetails.bookingNumber,
             tripNumber: bookingDetails.tripNumber || undefined,
             customerName: bookingDetails.customerName,
+            vehicleCategory: bookingDetails.vehicleCategory,
+            vehicleType: bookingDetails.vehicleType,
             pickupLocation: bookingDetails.pickupAddress,
+            dropoffLocation: bookingDetails.dropoffAddress,
             pickupDate: bookingDetails.pickupDate,
             pickupTime: bookingDetails.pickupTime,
-            reassignmentReason,
             bookingUrl: `${getAppUrl()}/vendor/bookings`,
+            tripLabel: bookingDetails.tripLabel ?? undefined,
+            pickupMapUrl: bookingDetails.pickupMapUrl,
+            dropoffMapUrl: bookingDetails.dropoffMapUrl,
+            flightNumber: bookingDetails.flightNumber,
           })
         }
       }
     } catch (emailError) {
-      console.error('Failed to send unassignment email to previous vendor:', emailError)
+      console.error('Failed to send booking assignment email:', emailError)
     }
 
-    // Notify previous driver if one was assigned (non-blocking)
-    if (cancelledAssignment.driver_id) {
+    // Tell the business its booking now has transport behind it.
+    //
+    // This path notified the incoming vendor, the outgoing vendor and the driver, and said
+    // nothing to the business whose booking it is. Owner only: which supplier is fulfilling
+    // the trip is not the passenger's concern.
+    if (bookingType === 'business') {
       try {
-        const driverAdminClient = createAdminClient()
-        const { data: oldDriver } = await driverAdminClient
-          .from('vendor_drivers')
-          .select('first_name, last_name, email')
-          .eq('id', cancelledAssignment.driver_id)
-          .single()
+        const details = await getBusinessBookingEmailDetails(bookingId)
 
-        if (oldDriver?.email) {
-          const { data: oldVendorForDriver } = await driverAdminClient
-            .from('vendor_applications')
-            .select('business_name')
-            .eq('id', cancelledAssignment.vendor_id)
-            .single()
-
-          const driverBookingDetails = await getBookingDetailsForEmail(bookingId, bookingType)
-          if (driverBookingDetails) {
-            await sendDriverBookingUnassignmentEmail({
-              driverName: `${oldDriver.first_name} ${oldDriver.last_name}`,
-              driverEmail: oldDriver.email,
-              bookingReference: driverBookingDetails.bookingNumber,
-              tripNumber: driverBookingDetails.tripNumber || undefined,
-              customerName: driverBookingDetails.customerName,
-              pickupLocation: driverBookingDetails.pickupAddress,
-              pickupDate: driverBookingDetails.pickupDate,
-              pickupTime: driverBookingDetails.pickupTime,
-              reason: reassignmentReason,
-              vendorName: oldVendorForDriver?.business_name || 'Your Company',
-            })
-          }
+        if (details?.businessEmail) {
+          await sendBusinessVendorAssignedEmail({
+            businessAccountId: details.businessAccountId,
+            email: details.businessEmail,
+            businessName: details.businessName,
+            bookingId,
+            bookingNumber: details.bookingNumber,
+            tripNumber: details.tripNumber,
+            customerName: details.customerName,
+            pickupLocation: details.pickupLocation,
+            dropoffLocation: details.dropoffLocation,
+            pickupDateTime: details.pickupDateTime,
+          })
         }
-      } catch (driverEmailError) {
-        console.error('Failed to send driver unassignment email (non-critical):', driverEmailError)
+      } catch (ownerEmailError) {
+        console.error('Failed to send vendor-assigned email to business:', ownerEmailError)
       }
     }
-  }
 
-  // Send assignment email to new vendor (non-blocking)
-  try {
-    const bookingDetails = await getBookingDetailsForEmail(bookingId, bookingType)
-    if (bookingDetails) {
-      const adminClient = createAdminClient()
-      const { data: vendor } = await adminClient
-        .from('vendor_applications')
-        .select('business_name, business_email')
-        .eq('id', vendorId)
-        .single()
+    revalidatePath('/admin/bookings')
+    revalidatePath(`/admin/bookings/${bookingId}`)
 
-      if (vendor?.business_email) {
-        await sendBookingAssignmentEmail({
-          bookingId,
-          vendorName: vendor.business_name,
-          vendorEmail: vendor.business_email,
-          bookingReference: bookingDetails.bookingNumber,
-          tripNumber: bookingDetails.tripNumber || undefined,
-          customerName: bookingDetails.customerName,
-          vehicleCategory: bookingDetails.vehicleCategory,
-          vehicleType: bookingDetails.vehicleType,
-          pickupLocation: bookingDetails.pickupAddress,
-          dropoffLocation: bookingDetails.dropoffAddress,
-          pickupDate: bookingDetails.pickupDate,
-          pickupTime: bookingDetails.pickupTime,
-          bookingUrl: `${getAppUrl()}/vendor/bookings`,
-          tripLabel: bookingDetails.tripLabel ?? undefined,
-          pickupMapUrl: bookingDetails.pickupMapUrl,
-          dropoffMapUrl: bookingDetails.dropoffMapUrl,
-          flightNumber: bookingDetails.flightNumber,
-        })
-      }
-    }
-  } catch (emailError) {
-    console.error('Failed to send booking assignment email:', emailError)
-  }
-
-  // Tell the business its booking now has transport behind it.
-  //
-  // This path notified the incoming vendor, the outgoing vendor and the driver, and said
-  // nothing to the business whose booking it is. Owner only: which supplier is fulfilling
-  // the trip is not the passenger's concern.
-  if (bookingType === 'business') {
-    try {
-      const details = await getBusinessBookingEmailDetails(bookingId)
-
-      if (details?.businessEmail) {
-        await sendBusinessVendorAssignedEmail({
-          businessAccountId: details.businessAccountId,
-          email: details.businessEmail,
-          businessName: details.businessName,
-          bookingId,
-          bookingNumber: details.bookingNumber,
-          tripNumber: details.tripNumber,
-          customerName: details.customerName,
-          pickupLocation: details.pickupLocation,
-          dropoffLocation: details.dropoffLocation,
-          pickupDateTime: details.pickupDateTime,
-        })
-      }
-    } catch (ownerEmailError) {
-      console.error('Failed to send vendor-assigned email to business:', ownerEmailError)
-    }
-  }
-
-  revalidatePath('/admin/bookings')
-  revalidatePath(`/admin/bookings/${bookingId}`)
-
-  return { success: true }
+    return { success: true as const }
+  })
 }
 
 /**

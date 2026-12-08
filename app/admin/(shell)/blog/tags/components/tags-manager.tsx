@@ -26,6 +26,7 @@ import {
 import { Plus, Trash2, Pencil, Check, X, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { BlogTag, createBlogTag, updateBlogTag, deleteBlogTag } from "../actions"
+import { unwrapAdminResult } from '@/lib/admin/actions/unwrap'
 
 interface TagsManagerProps {
   initialTags: BlogTag[]
@@ -44,7 +45,7 @@ export function TagsManager({ initialTags }: TagsManagerProps) {
     if (!newTagName.trim()) return
     setIsCreating(true)
     try {
-      await createBlogTag(newTagName.trim())
+      unwrapAdminResult(await createBlogTag(newTagName.trim()))
       toast.success("Tag created successfully")
       setNewTagName("")
       router.refresh()
@@ -59,7 +60,7 @@ export function TagsManager({ initialTags }: TagsManagerProps) {
     if (!editingId || !editingName.trim()) return
     setIsUpdating(true)
     try {
-      await updateBlogTag(editingId, editingName.trim())
+      unwrapAdminResult(await updateBlogTag(editingId, editingName.trim()))
       toast.success("Tag updated successfully")
       setEditingId(null)
       router.refresh()

@@ -1,5 +1,6 @@
 'use server'
 
+import { AdminActionError, runAdminAction, type AdminActionResult } from '@/lib/admin/actions/action-result'
 import { createClient } from '@/lib/supabase/server'
 import { requireAdmin } from '@/lib/auth/actions'
 import { revalidatePath } from 'next/cache'
@@ -258,36 +259,42 @@ export async function deleteSubmission(id: string) {
   revalidatePath('/admin/contact')
 }
 
-export async function bulkDeleteSubmissions(ids: string[]) {
-  await requireAdmin()
-  const supabase = await createClient()
+export async function bulkDeleteSubmissions(ids: string[]): Promise<AdminActionResult<{ count: number }>> {
+  return runAdminAction('bulkDeleteSubmissions', 'Could not delete these messages. Please try again.', async () => {
+    await requireAdmin()
+    const supabase = await createClient()
 
-  const { error } = await supabase
-    .from('contact_submissions')
-    .delete()
-    .in('id', ids)
+    const { error } = await supabase
+      .from('contact_submissions')
+      .delete()
+      .in('id', ids)
 
-  if (error) {
-    throw new Error(error.message)
-  }
+    if (error) {
+      console.error('Contact bulk delete failed:', error)
+      throw new AdminActionError('Could not delete these messages. Please try again.')
+    }
 
-  revalidatePath('/admin/contact')
-  return { count: ids.length }
+    revalidatePath('/admin/contact')
+    return { count: ids.length }
+  })
 }
 
-export async function bulkUpdateSubmissionStatus(ids: string[], status: string) {
-  await requireAdmin()
-  const supabase = await createClient()
+export async function bulkUpdateSubmissionStatus(ids: string[], status: string): Promise<AdminActionResult<{ count: number }>> {
+  return runAdminAction('bulkUpdateSubmissionStatus', 'Could not change the status of these messages. Please try again.', async () => {
+    await requireAdmin()
+    const supabase = await createClient()
 
-  const { error } = await supabase
-    .from('contact_submissions')
-    .update({ status })
-    .in('id', ids)
+    const { error } = await supabase
+      .from('contact_submissions')
+      .update({ status })
+      .in('id', ids)
 
-  if (error) {
-    throw new Error(error.message)
-  }
+    if (error) {
+      console.error('Contact bulk status change failed:', error)
+      throw new AdminActionError('Could not change the status of these messages. Please try again.')
+    }
 
-  revalidatePath('/admin/contact')
-  return { count: ids.length }
+    revalidatePath('/admin/contact')
+    return { count: ids.length }
+  })
 }

@@ -1,5 +1,6 @@
 'use server'
 
+import { AdminActionError, runAdminAction, type AdminActionResult } from '@/lib/admin/actions/action-result'
 import { createClient } from '@/lib/supabase/server'
 import { requireAdmin } from '@/lib/auth/actions'
 import { revalidatePath, updateTag } from 'next/cache'
@@ -123,108 +124,128 @@ export interface VehicleTypeFormData {
   existingImage?: string | null
 }
 
-export async function createVehicleType(data: VehicleTypeFormData) {
-  await requireAdmin()
-  const supabase = await createClient()
-
-  // Handle image upload if provided
-  let imageUrl = null
-  if (data.imageBase64) {
-    const uploadResult = await uploadVehicleTypeImage(data.slug, data.imageBase64)
-    if (uploadResult.error) {
-      throw new Error(uploadResult.error)
-    }
-    imageUrl = uploadResult.imageUrl ?? null
+/** A refused vehicle type write, in words the admin can act on (admin audit #4). */
+function vehicleTypeSaveMessage(error: { code?: string; message: string }, fallback: string): string {
+  if (error.code === '23505' && error.message.includes('vehicle_types_slug_key')) {
+    return 'A vehicle type with this slug already exists. Use a different slug.'
   }
-
-  const { error } = await supabase
-    .from('vehicle_types')
-    .insert({
-      name: data.name,
-      slug: data.slug.toLowerCase(),
-      description: data.description || null,
-      category_id: data.category_id || null,
-      passenger_capacity: data.passenger_capacity,
-      luggage_capacity: data.luggage_capacity,
-      price_multiplier: data.price_multiplier || 1.0,
-      business_price_multiplier: data.business_price_multiplier || 1.0,
-      sort_order: data.sort_order || null,
-      is_active: data.is_active,
-      image_url: imageUrl
-    })
-
-  if (error) {
-    throw new Error(error.message)
-  }
-
-  revalidatePath('/admin/vehicle-types')
-  // The home fleet section caches vehicle types; a stale entry would point at a deleted image.
-  updateTag(HOME_CATALOG_TAG)
+  return fallback
 }
 
-export async function updateVehicleType(id: string, data: VehicleTypeFormData) {
-  await requireAdmin()
-  const supabase = await createClient()
+export async function createVehicleType(data: VehicleTypeFormData): Promise<AdminActionResult<{ success: true }>> {
+  return runAdminAction('createVehicleType', 'Could not create the vehicle type. Please try again.', async () => {
+    await requireAdmin()
+    const supabase = await createClient()
 
-  // Read the current image before overwriting it, so the old storage object can
-  // be cleaned up once the update commits. The form only sends back
-  // `existingImage` when the image is unchanged, so it can't be relied on here.
-  const { data: existing } = await supabase
-    .from('vehicle_types')
-    .select('image_url')
-    .eq('id', id)
-    .single()
-
-  // Handle image upload if provided
-  let imageUrl = data.existingImage || null
-  if (data.imageBase64) {
-    const uploadResult = await uploadVehicleTypeImage(data.slug, data.imageBase64)
-    if (uploadResult.error) {
-      throw new Error(uploadResult.error)
+    // Handle image upload if provided
+    let imageUrl = null
+    if (data.imageBase64) {
+      const uploadResult = await uploadVehicleTypeImage(data.slug, data.imageBase64)
+      if (uploadResult.error) {
+        throw new AdminActionError(uploadResult.error)
+      }
+      imageUrl = uploadResult.imageUrl ?? null
     }
-    imageUrl = uploadResult.imageUrl ?? null
-  }
 
-  const { error } = await supabase
-    .from('vehicle_types')
-    .update({
-      name: data.name,
-      slug: data.slug.toLowerCase(),
-      description: data.description || null,
-      category_id: data.category_id || null,
-      passenger_capacity: data.passenger_capacity,
-      luggage_capacity: data.luggage_capacity,
-      price_multiplier: data.price_multiplier || 1.0,
-      business_price_multiplier: data.business_price_multiplier || 1.0,
-      sort_order: data.sort_order || null,
-      is_active: data.is_active,
-      image_url: imageUrl,
-      updated_at: new Date().toISOString()
-    })
-    .eq('id', id)
-
-  if (error) {
-    throw new Error(error.message)
-  }
-
-  // Only after the row commits, and only if nothing else still points at it.
-  // Legacy uploads used a fixed per-slug path, so an old URL could in principle
-  // be shared by a duplicated record.
-  if (existing?.image_url && existing.image_url !== imageUrl) {
-    const { count } = await supabase
+    const { error } = await supabase
       .from('vehicle_types')
-      .select('id', { count: 'exact', head: true })
-      .eq('image_url', existing.image_url)
+      .insert({
+        name: data.name,
+        slug: data.slug.toLowerCase(),
+        description: data.description || null,
+        category_id: data.category_id || null,
+        passenger_capacity: data.passenger_capacity,
+        luggage_capacity: data.luggage_capacity,
+        price_multiplier: data.price_multiplier || 1.0,
+        business_price_multiplier: data.business_price_multiplier || 1.0,
+        sort_order: data.sort_order || null,
+        is_active: data.is_active,
+        image_url: imageUrl
+      })
 
-    if (count === 0) {
-      await deleteAdminImageByUrl(existing.image_url, 'vehicles')
+    if (error) {
+      console.error('Vehicle type create failed:', error)
+      // Nothing points at the photo just uploaded, so drop it rather than leave it behind.
+      if (data.imageBase64 && imageUrl) await deleteAdminImageByUrl(imageUrl, 'vehicles')
+      throw new AdminActionError(vehicleTypeSaveMessage(error, 'Could not create the vehicle type. Please try again.'))
     }
-  }
 
-  revalidatePath('/admin/vehicle-types')
-  // The home fleet section caches vehicle types; a stale entry would point at a deleted image.
-  updateTag(HOME_CATALOG_TAG)
-  revalidatePath(`/admin/vehicle-types/${id}/edit`)
+    revalidatePath('/admin/vehicle-types')
+    // The home fleet section caches vehicle types; a stale entry would point at a deleted image.
+    updateTag(HOME_CATALOG_TAG)
+    return { success: true as const }
+  })
+}
+
+export async function updateVehicleType(id: string, data: VehicleTypeFormData): Promise<AdminActionResult<{ success: true }>> {
+  return runAdminAction('updateVehicleType', 'Could not update the vehicle type. Please try again.', async () => {
+    await requireAdmin()
+    const supabase = await createClient()
+
+    // Read the current image before overwriting it, so the old storage object can
+    // be cleaned up once the update commits. The form only sends back
+    // `existingImage` when the image is unchanged, so it can't be relied on here.
+    const { data: existing } = await supabase
+      .from('vehicle_types')
+      .select('image_url')
+      .eq('id', id)
+      .single()
+
+    // Handle image upload if provided
+    let imageUrl = data.existingImage || null
+    if (data.imageBase64) {
+      const uploadResult = await uploadVehicleTypeImage(data.slug, data.imageBase64)
+      if (uploadResult.error) {
+        throw new AdminActionError(uploadResult.error)
+      }
+      imageUrl = uploadResult.imageUrl ?? null
+    }
+
+    const { error } = await supabase
+      .from('vehicle_types')
+      .update({
+        name: data.name,
+        slug: data.slug.toLowerCase(),
+        description: data.description || null,
+        category_id: data.category_id || null,
+        passenger_capacity: data.passenger_capacity,
+        luggage_capacity: data.luggage_capacity,
+        price_multiplier: data.price_multiplier || 1.0,
+        business_price_multiplier: data.business_price_multiplier || 1.0,
+        sort_order: data.sort_order || null,
+        is_active: data.is_active,
+        image_url: imageUrl,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', id)
+
+    if (error) {
+      console.error('Vehicle type update failed:', error)
+      // Only a photo uploaded by this save; a kept photo is still the row's.
+      if (data.imageBase64 && imageUrl) await deleteAdminImageByUrl(imageUrl, 'vehicles')
+      throw new AdminActionError(vehicleTypeSaveMessage(error, 'Could not update the vehicle type. Please try again.'))
+    }
+
+    // Only after the row commits, and only if nothing else still points at it.
+    // Legacy uploads used a fixed per-slug path, so an old URL could in principle
+    // be shared by a duplicated record.
+    if (existing?.image_url && existing.image_url !== imageUrl) {
+      const { count } = await supabase
+        .from('vehicle_types')
+        .select('id', { count: 'exact', head: true })
+        .eq('image_url', existing.image_url)
+
+      if (count === 0) {
+        await deleteAdminImageByUrl(existing.image_url, 'vehicles')
+      }
+    }
+
+    revalidatePath('/admin/vehicle-types')
+    // The home fleet section caches vehicle types; a stale entry would point at a deleted image.
+    updateTag(HOME_CATALOG_TAG)
+    revalidatePath(`/admin/vehicle-types/${id}/edit`)
+    return { success: true as const }
+  })
 }
 
 export async function deleteVehicleType(id: string): Promise<{ success: true } | { error: string }> {
@@ -278,25 +299,29 @@ async function removeUnusedTypeImages(
   }
 }
 
-export async function toggleVehicleTypeStatus(id: string, isActive: boolean) {
-  await requireAdmin()
-  const supabase = await createClient()
+export async function toggleVehicleTypeStatus(id: string, isActive: boolean): Promise<AdminActionResult<{ success: true }>> {
+  return runAdminAction('toggleVehicleTypeStatus', 'Could not change the vehicle type status. Please try again.', async () => {
+    await requireAdmin()
+    const supabase = await createClient()
 
-  const { error } = await supabase
-    .from('vehicle_types')
-    .update({ 
-      is_active: isActive,
-      updated_at: new Date().toISOString()
-    })
-    .eq('id', id)
+    const { error } = await supabase
+      .from('vehicle_types')
+      .update({ 
+        is_active: isActive,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', id)
 
-  if (error) {
-    throw new Error(error.message)
-  }
+    if (error) {
+      console.error('Vehicle type status change failed:', error)
+      throw new AdminActionError('Could not change the vehicle type status. Please try again.')
+    }
 
-  revalidatePath('/admin/vehicle-types')
-  // The home fleet section caches vehicle types; a stale entry would point at a deleted image.
-  updateTag(HOME_CATALOG_TAG)
+    revalidatePath('/admin/vehicle-types')
+    // The home fleet section caches vehicle types; a stale entry would point at a deleted image.
+    updateTag(HOME_CATALOG_TAG)
+    return { success: true as const }
+  })
 }
 
 export async function bulkDeleteVehicleTypes(
@@ -340,23 +365,26 @@ export async function bulkDeleteVehicleTypes(
   return { success: true, count: deleted?.length ?? 0 }
 }
 
-export async function bulkToggleVehicleTypeStatus(ids: string[], isActive: boolean) {
-  await requireAdmin()
-  const supabase = await createClient()
+export async function bulkToggleVehicleTypeStatus(ids: string[], isActive: boolean): Promise<AdminActionResult<{ count: number }>> {
+  return runAdminAction('bulkToggleVehicleTypeStatus', 'Could not change the status of these vehicle types. Please try again.', async () => {
+    await requireAdmin()
+    const supabase = await createClient()
 
-  const { error } = await supabase
-    .from('vehicle_types')
-    .update({ is_active: isActive, updated_at: new Date().toISOString() })
-    .in('id', ids)
+    const { error } = await supabase
+      .from('vehicle_types')
+      .update({ is_active: isActive, updated_at: new Date().toISOString() })
+      .in('id', ids)
 
-  if (error) {
-    throw new Error(error.message)
-  }
+    if (error) {
+      console.error('Vehicle type bulk status change failed:', error)
+      throw new AdminActionError('Could not change the status of these vehicle types. Please try again.')
+    }
 
-  revalidatePath('/admin/vehicle-types')
-  // The home fleet section caches vehicle types; a stale entry would point at a deleted image.
-  updateTag(HOME_CATALOG_TAG)
-  return { count: ids.length }
+    revalidatePath('/admin/vehicle-types')
+    // The home fleet section caches vehicle types; a stale entry would point at a deleted image.
+    updateTag(HOME_CATALOG_TAG)
+    return { count: ids.length }
+  })
 }
 
 // Get all active vehicle types for form selects

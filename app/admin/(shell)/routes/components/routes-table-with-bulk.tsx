@@ -60,7 +60,11 @@ export function RoutesTableWithBulk({ routes }: RoutesTableWithBulkProps) {
   const handleDelete = async (id: string) => {
     try {
       setLoadingId(id)
-      await deleteRoute(id)
+      const result = await deleteRoute(id)
+      if ('error' in result) {
+        toast.error(result.error)
+        return
+      }
       toast.success("Route deleted successfully")
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to delete route")
@@ -73,7 +77,11 @@ export function RoutesTableWithBulk({ routes }: RoutesTableWithBulkProps) {
   const handleToggleStatus = async (id: string, currentStatus: boolean) => {
     try {
       setLoadingId(id)
-      await toggleRouteStatus(id, !currentStatus)
+      const result = await toggleRouteStatus(id, !currentStatus)
+      if ('error' in result) {
+        toast.error(result.error)
+        return
+      }
       toast.success(`Route ${!currentStatus ? 'activated' : 'deactivated'} successfully`)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to update route status")
@@ -85,7 +93,11 @@ export function RoutesTableWithBulk({ routes }: RoutesTableWithBulkProps) {
   const handleTogglePopular = async (id: string, currentStatus: boolean) => {
     try {
       setLoadingId(id)
-      await toggleRoutePopular(id, !currentStatus)
+      const result = await toggleRoutePopular(id, !currentStatus)
+      if ('error' in result) {
+        toast.error(result.error)
+        return
+      }
       toast.success(`Route ${!currentStatus ? 'marked as popular' : 'unmarked as popular'}`)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to update route")

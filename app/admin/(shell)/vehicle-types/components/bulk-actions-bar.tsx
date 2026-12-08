@@ -67,7 +67,8 @@ export function BulkActionsBar({ selectedCount, selectedIds, onClearSelection }:
 
     setLoading(true)
     try {
-      await bulkToggleVehicleTypeStatus(selectedIds, true)
+      const result = await bulkToggleVehicleTypeStatus(selectedIds, true)
+      if ('error' in result) throw new Error(result.error)
       toast.success(`${selectedCount} vehicle type${selectedCount > 1 ? 's' : ''} activated`)
       onClearSelection()
       router.refresh()
@@ -88,7 +89,8 @@ export function BulkActionsBar({ selectedCount, selectedIds, onClearSelection }:
         if ('error' in result) throw new Error(result.error)
         toast.success(`${selectedCount} vehicle type${selectedCount > 1 ? 's' : ''} deleted`)
       } else if (confirmAction.type === 'deactivate') {
-        await bulkToggleVehicleTypeStatus(selectedIds, false)
+        const result = await bulkToggleVehicleTypeStatus(selectedIds, false)
+        if ('error' in result) throw new Error(result.error)
         toast.success(`${selectedCount} vehicle type${selectedCount > 1 ? 's' : ''} deactivated`)
       }
       onClearSelection()

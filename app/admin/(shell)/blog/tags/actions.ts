@@ -1,5 +1,6 @@
 'use server'
 
+import { AdminActionError, runAdminAction, type AdminActionResult } from '@/lib/admin/actions/action-result'
 import { createClient } from '@/lib/supabase/server'
 import { requireAdmin } from '@/lib/auth/actions'
 import { revalidatePath, updateTag } from 'next/cache'
@@ -65,49 +66,61 @@ export async function getAllBlogTags() {
   return data || []
 }
 
-export async function createBlogTag(name: string) {
-  await requireAdmin()
-  const supabase = await createClient()
+export async function createBlogTag(name: string): Promise<AdminActionResult<{ success: true }>> {
+  return runAdminAction('createBlogTag', 'Could not create the tag. Please try again.', async () => {
+    await requireAdmin()
+    const supabase = await createClient()
 
-  const slug = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
+    const slug = name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
 
-  const { error } = await supabase
-    .from('blog_tags')
-    .insert({ name, slug })
+    const { error } = await supabase
+      .from('blog_tags')
+      .insert({ name, slug })
 
-  if (error) {
-    console.error('[Blog] Error creating tag:', error)
-    throw new Error(error.message)
-  }
+    if (error) {
+      console.error('[Blog] Error creating tag:', error)
+      // The slug is built from the name, so a taken slug means a taken name.
+      throw new AdminActionError(
+        error.code === '23505' ? 'A tag with this name already exists.' : 'Could not create the tag. Please try again.'
+      )
+    }
 
-  revalidatePath('/admin/blog/tags')
-  updateTag('blog-tags')
+    revalidatePath('/admin/blog/tags')
+    updateTag('blog-tags')
+    return { success: true as const }
+  })
 }
 
-export async function updateBlogTag(id: string, name: string) {
-  await requireAdmin()
-  const supabase = await createClient()
+export async function updateBlogTag(id: string, name: string): Promise<AdminActionResult<{ success: true }>> {
+  return runAdminAction('updateBlogTag', 'Could not update the tag. Please try again.', async () => {
+    await requireAdmin()
+    const supabase = await createClient()
 
-  const slug = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
+    const slug = name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
 
-  const { error } = await supabase
-    .from('blog_tags')
-    .update({ name, slug })
-    .eq('id', id)
+    const { error } = await supabase
+      .from('blog_tags')
+      .update({ name, slug })
+      .eq('id', id)
 
-  if (error) {
-    console.error('[Blog] Error updating tag:', error)
-    throw new Error(error.message)
-  }
+    if (error) {
+      console.error('[Blog] Error updating tag:', error)
+      // The slug is built from the name, so a taken slug means a taken name.
+      throw new AdminActionError(
+        error.code === '23505' ? 'A tag with this name already exists.' : 'Could not update the tag. Please try again.'
+      )
+    }
 
-  revalidatePath('/admin/blog/tags')
-  updateTag('blog-tags')
+    revalidatePath('/admin/blog/tags')
+    updateTag('blog-tags')
+    return { success: true as const }
+  })
 }
 
 interface DeleteBlogTagResult {

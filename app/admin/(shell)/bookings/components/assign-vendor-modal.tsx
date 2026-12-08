@@ -25,6 +25,8 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Checkbox } from '@/components/ui/checkbox'
 import { AlertTriangle, CheckCircle2, Loader2 } from 'lucide-react'
 import { getAvailableVendors, assignBookingToVendor } from '../actions'
+import { unwrapAdminResult } from '@/lib/admin/actions/unwrap'
+import { countFailedJourneys } from './assign-results'
 
 interface AssignVendorModalProps {
   bookingId: string
@@ -110,21 +112,22 @@ export function AssignVendorModal({
 
     setIsSaving(true)
     try {
-      await assignBookingToVendor(bookingId, bookingType, selectedVendorId, notes, reassignmentReason || undefined)
+      // A refusal (not paid, vendor suspended) comes back as { error } and is shown as is.
+      unwrapAdminResult(await assignBookingToVendor(bookingId, bookingType, selectedVendorId, notes, reassignmentReason || undefined))
       // Each journey is its own booking and assignment; this only saves repeating the step.
       if (assignWholeTrip && otherLegIds.length > 0) {
         const results = await Promise.allSettled(
           // Every journey of a trip is the same booking type as the one being assigned.
           otherLegIds.map((legId) => assignBookingToVendor(legId, bookingType, selectedVendorId, notes))
         )
-        const failed = results.filter((r) => r.status === 'rejected').length
+        const failed = countFailedJourneys(results)
         if (failed > 0) toast.error(`${failed} other journey${failed === 1 ? '' : 's'} could not be assigned`)
       }
       toast.success(isReassignment ? 'Booking reassigned to vendor successfully' : 'Booking assigned to vendor successfully')
       router.refresh()
       onClose()
     } catch (error) {
-      toast.error('Failed to assign booking to vendor')
+      toast.error(error instanceof Error ? error.message : 'Failed to assign booking to vendor')
       console.error(error)
     } finally {
       setIsSaving(false)

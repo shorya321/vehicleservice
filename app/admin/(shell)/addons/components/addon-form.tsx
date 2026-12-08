@@ -31,6 +31,7 @@ import { Loader2 } from "lucide-react"
 import { formatCurrency } from "@/lib/utils"
 import * as LucideIcons from "lucide-react"
 import { Addon, AddonFormData, createAddon, updateAddon } from "../actions"
+import { unwrapAdminResult } from '@/lib/admin/actions/unwrap'
 
 const formSchema = z.object({
   name: z.string().min(1, "Name is required"),
@@ -144,10 +145,10 @@ export function AddonForm({ addon }: AddonFormProps) {
 
     try {
       if (addon) {
-        await updateAddon(addon.id, data)
+        unwrapAdminResult(await updateAddon(addon.id, data))
         toast.success("Addon updated successfully")
       } else {
-        await createAddon(data)
+        unwrapAdminResult(await createAddon(data))
         toast.success("Addon created successfully")
       }
       router.push("/admin/addons")

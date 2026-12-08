@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { toast } from "sonner"
 import { bulkDeleteVendorApplications } from "../actions"
+import { unwrapAdminResult } from '@/lib/admin/actions/unwrap'
 import { useRouter } from "next/navigation"
 
 interface BulkActionsBarProps {
@@ -65,7 +66,7 @@ export function BulkActionsBar({ selectedCount, selectedIds, onClearSelection }:
     setLoading(true)
     try {
       if (confirmAction.type === 'delete') {
-        await bulkDeleteVendorApplications(selectedIds)
+        unwrapAdminResult(await bulkDeleteVendorApplications(selectedIds))
         toast.success(`${selectedCount} application${selectedCount > 1 ? 's' : ''} deleted`)
       }
       onClearSelection()

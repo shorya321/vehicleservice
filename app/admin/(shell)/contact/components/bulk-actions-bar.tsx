@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { toast } from "sonner"
 import { bulkDeleteSubmissions, bulkUpdateSubmissionStatus } from "../actions"
+import { unwrapAdminResult } from '@/lib/admin/actions/unwrap'
 import { useRouter } from "next/navigation"
 
 interface BulkActionsBarProps {
@@ -59,10 +60,10 @@ export function BulkActionsBar({ selectedCount, selectedIds, onClearSelection }:
     setLoading(true)
     try {
       if (action === 'mark-read') {
-        await bulkUpdateSubmissionStatus(selectedIds, 'read')
+        unwrapAdminResult(await bulkUpdateSubmissionStatus(selectedIds, 'read'))
         toast.success(`${selectedCount} submission${selectedCount > 1 ? 's' : ''} marked as read`)
       } else if (action === 'archive') {
-        await bulkUpdateSubmissionStatus(selectedIds, 'archived')
+        unwrapAdminResult(await bulkUpdateSubmissionStatus(selectedIds, 'archived'))
         toast.success(`${selectedCount} submission${selectedCount > 1 ? 's' : ''} archived`)
       }
       onClearSelection()
@@ -79,7 +80,7 @@ export function BulkActionsBar({ selectedCount, selectedIds, onClearSelection }:
 
     setLoading(true)
     try {
-      await bulkDeleteSubmissions(selectedIds)
+      unwrapAdminResult(await bulkDeleteSubmissions(selectedIds))
       toast.success(`${selectedCount} submission${selectedCount > 1 ? 's' : ''} deleted`)
       onClearSelection()
       router.refresh()

@@ -56,7 +56,11 @@ export function LocationTableWithBulk({ locations, locationTypes = [] }: Locatio
 
     setIsDeleting(true)
     try {
-      await deleteLocation(deleteId)
+      const result = await deleteLocation(deleteId)
+      if ('error' in result) {
+        toast.error(result.error)
+        return
+      }
       toast.success('Location deleted successfully')
       router.refresh()
     } catch (error) {

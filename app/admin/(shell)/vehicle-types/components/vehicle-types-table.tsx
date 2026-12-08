@@ -96,7 +96,11 @@ export function VehicleTypesTable({ vehicleTypes }: VehicleTypesTableProps) {
   const handleToggleStatus = async (id: string, isActive: boolean) => {
     setTogglingId(id)
     try {
-      await toggleVehicleTypeStatus(id, isActive)
+      const result = await toggleVehicleTypeStatus(id, isActive)
+      if ('error' in result) {
+        toast.error(result.error)
+        return
+      }
       toast.success(`Vehicle type ${isActive ? 'activated' : 'deactivated'} successfully`)
       router.refresh()
     } catch (error) {

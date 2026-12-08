@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { toast } from "sonner"
 import { bulkDeleteBlogPosts, bulkToggleBlogPostStatus, bulkToggleBlogPostFeatured } from "../actions"
+import { unwrapAdminResult } from '@/lib/admin/actions/unwrap'
 import { useRouter } from "next/navigation"
 
 interface BulkActionsBarProps {
@@ -62,19 +63,19 @@ export function BulkActionsBar({ selectedCount, selectedIds, onClearSelection }:
     setLoading(true)
     try {
       if (action === 'publish') {
-        await bulkToggleBlogPostStatus(selectedIds, 'published')
+        unwrapAdminResult(await bulkToggleBlogPostStatus(selectedIds, 'published'))
         toast.success(`${selectedCount} post${selectedCount > 1 ? 's' : ''} published`)
       } else if (action === 'unpublish') {
-        await bulkToggleBlogPostStatus(selectedIds, 'draft')
+        unwrapAdminResult(await bulkToggleBlogPostStatus(selectedIds, 'draft'))
         toast.success(`${selectedCount} post${selectedCount > 1 ? 's' : ''} unpublished`)
       } else if (action === 'feature') {
-        await bulkToggleBlogPostFeatured(selectedIds, true)
+        unwrapAdminResult(await bulkToggleBlogPostFeatured(selectedIds, true))
         toast.success(`${selectedCount} post${selectedCount > 1 ? 's' : ''} featured`)
       } else if (action === 'unfeature') {
-        await bulkToggleBlogPostFeatured(selectedIds, false)
+        unwrapAdminResult(await bulkToggleBlogPostFeatured(selectedIds, false))
         toast.success(`${selectedCount} post${selectedCount > 1 ? 's' : ''} unfeatured`)
       } else if (action === 'archive') {
-        await bulkToggleBlogPostStatus(selectedIds, 'archived')
+        unwrapAdminResult(await bulkToggleBlogPostStatus(selectedIds, 'archived'))
         toast.success(`${selectedCount} post${selectedCount > 1 ? 's' : ''} archived`)
       }
       onClearSelection()
@@ -91,7 +92,7 @@ export function BulkActionsBar({ selectedCount, selectedIds, onClearSelection }:
 
     setLoading(true)
     try {
-      await bulkDeleteBlogPosts(selectedIds)
+      unwrapAdminResult(await bulkDeleteBlogPosts(selectedIds))
       toast.success(`${selectedCount} post${selectedCount > 1 ? 's' : ''} deleted`)
       onClearSelection()
       router.refresh()

@@ -1,3 +1,5 @@
+import { AdminActionError } from '@/lib/admin/actions/action-error'
+
 /** Longest alt text the blog admin accepts for a featured or category image. */
 export const IMAGE_ALT_MAX = 160
 
@@ -12,7 +14,8 @@ export function normaliseImageAlt(alt: string | null | undefined, imageUrl: stri
   }
   const value = alt?.trim() ?? ''
   if (value.length > IMAGE_ALT_MAX) {
-    throw new Error(`Keep the image description under ${IMAGE_ALT_MAX} characters`)
+    // A refusal for the admin to read: runAdminAction returns it as { error } (admin audit #4).
+    throw new AdminActionError(`Keep the image description under ${IMAGE_ALT_MAX} characters`)
   }
   return value || null
 }

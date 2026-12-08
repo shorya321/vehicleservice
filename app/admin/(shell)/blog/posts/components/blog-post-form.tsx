@@ -28,6 +28,7 @@ import {
 import { toast } from "sonner"
 import { Loader2 } from "lucide-react"
 import { createBlogPost, updateBlogPost, BlogPostFormData, BlogPostWithRelations } from "../actions"
+import { unwrapAdminResult } from '@/lib/admin/actions/unwrap'
 import { ImageUpload } from "@/app/admin/(shell)/vehicle-types/components/image-upload"
 import { Badge } from "@/components/ui/badge"
 import { blogSectionsSchema, getPostSections, type BlogSection } from "@/lib/blog/sections"
@@ -126,10 +127,10 @@ export function BlogPostForm({ post, categories, tags }: BlogPostFormProps) {
       }
 
       if (post) {
-        await updateBlogPost(post.id, formData)
+        unwrapAdminResult(await updateBlogPost(post.id, formData))
         toast.success("Blog post updated successfully")
       } else {
-        await createBlogPost(formData)
+        unwrapAdminResult(await createBlogPost(formData))
         toast.success("Blog post created successfully")
       }
       router.push("/admin/blog/posts")

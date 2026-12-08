@@ -1,5 +1,6 @@
 'use server'
 
+import { AdminActionError, runAdminAction, type AdminActionResult } from '@/lib/admin/actions/action-result'
 import { createClient } from '@/lib/supabase/server'
 import { requireAdmin } from '@/lib/auth/actions'
 import { revalidatePath, updateTag } from 'next/cache'
@@ -198,7 +199,7 @@ function calculateReadingTime(content: string): number {
 function buildBody(sections: unknown) {
   const parsed = blogSectionsSchema.safeParse(sections)
   if (!parsed.success) {
-    throw new Error(parsed.error.issues[0]?.message ?? 'Check the content sections')
+    throw new AdminActionError(parsed.error.issues[0]?.message ?? 'Check the content sections')
   }
   const content = sectionsToHtml(parsed.data)
   return {
@@ -208,140 +209,162 @@ function buildBody(sections: unknown) {
   }
 }
 
-export async function createBlogPost(data: BlogPostFormData) {
-  await requireAdmin()
-  const supabase = await createClient()
-
-  // Get current admin user
-  const { data: { user } } = await supabase.auth.getUser()
-
-  // Handle image upload
-  let imageUrl: string | null = null
-  if (data.imageBase64) {
-    const uploadResult = await uploadBlogImage(data.slug, data.imageBase64)
-    if (uploadResult.error) {
-      throw new Error(uploadResult.error)
-    }
-    imageUrl = uploadResult.imageUrl
+/** A refused blog write, in words the admin can act on (admin audit #4). */
+function blogSlugMessage(error: { code?: string; message: string }, noun: string, fallback: string): string {
+  if (error.code === '23505' && error.message.includes('_slug_key')) {
+    return `${noun} with this slug already exists. Use a different slug.`
   }
-
-  const body = buildBody(data.sections)
-
-  const { data: post, error } = await supabase
-    .from('blog_posts')
-    .insert({
-      title: data.title,
-      slug: data.slug.toLowerCase(),
-      excerpt: data.excerpt || null,
-      ...body,
-      featured_image_url: imageUrl,
-      featured_image_alt: normaliseImageAlt(data.featured_image_alt, imageUrl),
-      category_id: data.category_id || null,
-      author_id: user?.id || null,
-      status: data.status,
-      is_featured: data.is_featured,
-      published_at: data.status === 'published' ? new Date().toISOString() : null,
-    })
-    .select('id')
-    .single()
-
-  if (error) {
-    console.error('[Blog] Error creating post:', error)
-    throw new Error(error.message)
-  }
-
-  // Insert tags
-  if (data.tag_ids && data.tag_ids.length > 0 && post) {
-    const tagInserts = data.tag_ids.map(tag_id => ({
-      post_id: post.id,
-      tag_id,
-    }))
-    await supabase.from('blog_post_tags').insert(tagInserts)
-  }
-
-  revalidatePath('/admin/blog/posts')
-  updateTag('blog-posts')
+  return fallback
 }
 
-export async function updateBlogPost(id: string, data: BlogPostFormData) {
-  await requireAdmin()
-  const supabase = await createClient()
+export async function createBlogPost(data: BlogPostFormData): Promise<AdminActionResult<{ success: true }>> {
+  return runAdminAction('createBlogPost', 'Could not create the post. Please try again.', async () => {
+    await requireAdmin()
+    const supabase = await createClient()
 
-  // Handle image
-  let imageUrl = data.existingImage || null
-  if (data.imageBase64) {
-    const uploadResult = await uploadBlogImage(data.slug, data.imageBase64)
-    if (uploadResult.error) {
-      throw new Error(uploadResult.error)
+    // Get current admin user
+    const { data: { user } } = await supabase.auth.getUser()
+
+    // Checked before the upload, so a refused post never leaves a photo behind.
+    const body = buildBody(data.sections)
+    const imageAlt = normaliseImageAlt(data.featured_image_alt, data.imageBase64 || null)
+
+    // Handle image upload
+    let imageUrl: string | null = null
+    if (data.imageBase64) {
+      const uploadResult = await uploadBlogImage(data.slug, data.imageBase64)
+      if (uploadResult.error) {
+        throw new AdminActionError(uploadResult.error)
+      }
+      imageUrl = uploadResult.imageUrl
     }
-    imageUrl = uploadResult.imageUrl
-  }
 
-  const body = buildBody(data.sections)
-
-  // Get existing post to check if publishing for the first time, and to pick up
-  // the previous image so its storage object can be cleaned up after the update.
-  // The form only sends back `existingImage` when the image is unchanged, so it
-  // can't be relied on here.
-  const { data: existing } = await supabase
-    .from('blog_posts')
-    .select('status, published_at, featured_image_url')
-    .eq('id', id)
-    .single()
-
-  const publishedAt = data.status === 'published' && existing?.status !== 'published'
-    ? new Date().toISOString()
-    : existing?.published_at || null
-
-  const { error } = await supabase
-    .from('blog_posts')
-    .update({
-      title: data.title,
-      slug: data.slug.toLowerCase(),
-      excerpt: data.excerpt || null,
-      ...body,
-      featured_image_url: imageUrl,
-      featured_image_alt: normaliseImageAlt(data.featured_image_alt, imageUrl),
-      category_id: data.category_id || null,
-      status: data.status,
-      is_featured: data.is_featured,
-      published_at: publishedAt,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', id)
-
-  if (error) {
-    console.error('[Blog] Error updating post:', error)
-    throw new Error(error.message)
-  }
-
-  // Only after the row commits, and only if nothing else still points at it.
-  // Legacy uploads used a fixed per-slug path, so an old URL could in principle
-  // be shared by a duplicated record.
-  if (existing?.featured_image_url && existing.featured_image_url !== imageUrl) {
-    const { count } = await supabase
+    const { data: post, error } = await supabase
       .from('blog_posts')
-      .select('id', { count: 'exact', head: true })
-      .eq('featured_image_url', existing.featured_image_url)
+      .insert({
+        title: data.title,
+        slug: data.slug.toLowerCase(),
+        excerpt: data.excerpt || null,
+        ...body,
+        featured_image_url: imageUrl,
+        featured_image_alt: imageUrl ? imageAlt : null,
+        category_id: data.category_id || null,
+        author_id: user?.id || null,
+        status: data.status,
+        is_featured: data.is_featured,
+        published_at: data.status === 'published' ? new Date().toISOString() : null,
+      })
+      .select('id')
+      .single()
 
-    if (count === 0) {
-      await deleteAdminImageByUrl(existing.featured_image_url, 'vehicles')
+    if (error) {
+      console.error('[Blog] Error creating post:', error)
+      // Nothing points at the photo just uploaded.
+      if (imageUrl) await deleteAdminImageByUrl(imageUrl, 'vehicles')
+      throw new AdminActionError(blogSlugMessage(error, 'A post', 'Could not create the post. Please try again.'))
     }
-  }
 
-  // Replace tags
-  await supabase.from('blog_post_tags').delete().eq('post_id', id)
-  if (data.tag_ids && data.tag_ids.length > 0) {
-    const tagInserts = data.tag_ids.map(tag_id => ({
-      post_id: id,
-      tag_id,
-    }))
-    await supabase.from('blog_post_tags').insert(tagInserts)
-  }
+    // Insert tags
+    if (data.tag_ids && data.tag_ids.length > 0 && post) {
+      const tagInserts = data.tag_ids.map(tag_id => ({
+        post_id: post.id,
+        tag_id,
+      }))
+      await supabase.from('blog_post_tags').insert(tagInserts)
+    }
 
-  revalidatePath('/admin/blog/posts')
-  revalidatePath(`/admin/blog/posts/${id}/edit`)
-  updateTag('blog-posts')
+    revalidatePath('/admin/blog/posts')
+    updateTag('blog-posts')
+    return { success: true as const }
+  })
+}
+
+export async function updateBlogPost(id: string, data: BlogPostFormData): Promise<AdminActionResult<{ success: true }>> {
+  return runAdminAction('updateBlogPost', 'Could not update the post. Please try again.', async () => {
+    await requireAdmin()
+    const supabase = await createClient()
+
+    // Checked before the upload, so a refused save never leaves a photo behind.
+    const body = buildBody(data.sections)
+    const imageAlt = normaliseImageAlt(data.featured_image_alt, data.imageBase64 || data.existingImage || null)
+
+    // Handle image
+    let imageUrl = data.existingImage || null
+    if (data.imageBase64) {
+      const uploadResult = await uploadBlogImage(data.slug, data.imageBase64)
+      if (uploadResult.error) {
+        throw new AdminActionError(uploadResult.error)
+      }
+      imageUrl = uploadResult.imageUrl
+    }
+
+    // Get existing post to check if publishing for the first time, and to pick up
+    // the previous image so its storage object can be cleaned up after the update.
+    // The form only sends back `existingImage` when the image is unchanged, so it
+    // can't be relied on here.
+    const { data: existing } = await supabase
+      .from('blog_posts')
+      .select('status, published_at, featured_image_url')
+      .eq('id', id)
+      .single()
+
+    const publishedAt = data.status === 'published' && existing?.status !== 'published'
+      ? new Date().toISOString()
+      : existing?.published_at || null
+
+    const { error } = await supabase
+      .from('blog_posts')
+      .update({
+        title: data.title,
+        slug: data.slug.toLowerCase(),
+        excerpt: data.excerpt || null,
+        ...body,
+        featured_image_url: imageUrl,
+        featured_image_alt: imageUrl ? imageAlt : null,
+        category_id: data.category_id || null,
+        status: data.status,
+        is_featured: data.is_featured,
+        published_at: publishedAt,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', id)
+
+    if (error) {
+      console.error('[Blog] Error updating post:', error)
+      // Only a photo uploaded by this save; a kept photo is still the post's.
+      if (data.imageBase64 && imageUrl) await deleteAdminImageByUrl(imageUrl, 'vehicles')
+      throw new AdminActionError(blogSlugMessage(error, 'A post', 'Could not update the post. Please try again.'))
+    }
+
+    // Only after the row commits, and only if nothing else still points at it.
+    // Legacy uploads used a fixed per-slug path, so an old URL could in principle
+    // be shared by a duplicated record.
+    if (existing?.featured_image_url && existing.featured_image_url !== imageUrl) {
+      const { count } = await supabase
+        .from('blog_posts')
+        .select('id', { count: 'exact', head: true })
+        .eq('featured_image_url', existing.featured_image_url)
+
+      if (count === 0) {
+        await deleteAdminImageByUrl(existing.featured_image_url, 'vehicles')
+      }
+    }
+
+    // Replace tags
+    await supabase.from('blog_post_tags').delete().eq('post_id', id)
+    if (data.tag_ids && data.tag_ids.length > 0) {
+      const tagInserts = data.tag_ids.map(tag_id => ({
+        post_id: id,
+        tag_id,
+      }))
+      await supabase.from('blog_post_tags').insert(tagInserts)
+    }
+
+    revalidatePath('/admin/blog/posts')
+    revalidatePath(`/admin/blog/posts/${id}/edit`)
+    updateTag('blog-posts')
+    return { success: true as const }
+  })
 }
 
 /** Saved from the FAQ tab, separately from the post form. Fully blank rows are dropped. */
@@ -375,134 +398,152 @@ export async function updateBlogPostFaqs(
   return {}
 }
 
-export async function deleteBlogPost(id: string) {
-  await requireAdmin()
-  const supabase = await createClient()
+export async function deleteBlogPost(id: string): Promise<AdminActionResult<{ success: true }>> {
+  return runAdminAction('deleteBlogPost', 'Could not delete the post. Please try again.', async () => {
+    await requireAdmin()
+    const supabase = await createClient()
 
-  const { error } = await supabase
-    .from('blog_posts')
-    .delete()
-    .eq('id', id)
+    const { error } = await supabase
+      .from('blog_posts')
+      .delete()
+      .eq('id', id)
 
-  if (error) {
-    console.error('[Blog] Error deleting post:', error)
-    throw new Error(error.message)
-  }
+    if (error) {
+      console.error('[Blog] Error deleting post:', error)
+      throw new AdminActionError('Could not delete the post. Please try again.')
+    }
 
-  revalidatePath('/admin/blog/posts')
-  updateTag('blog-posts')
+    revalidatePath('/admin/blog/posts')
+    updateTag('blog-posts')
+    return { success: true as const }
+  })
 }
 
-export async function toggleBlogPostStatus(id: string, status: 'draft' | 'published' | 'archived') {
-  await requireAdmin()
-  const supabase = await createClient()
+export async function toggleBlogPostStatus(id: string, status: 'draft' | 'published' | 'archived'): Promise<AdminActionResult<{ success: true }>> {
+  return runAdminAction('toggleBlogPostStatus', 'Could not change the post status. Please try again.', async () => {
+    await requireAdmin()
+    const supabase = await createClient()
 
-  const updateData: Record<string, unknown> = {
-    status,
-    updated_at: new Date().toISOString(),
-  }
-
-  if (status === 'published') {
-    updateData.published_at = new Date().toISOString()
-  }
-
-  const { error } = await supabase
-    .from('blog_posts')
-    .update(updateData)
-    .eq('id', id)
-
-  if (error) {
-    console.error('[Blog] Error toggling post status:', error)
-    throw new Error(error.message)
-  }
-
-  revalidatePath('/admin/blog/posts')
-  updateTag('blog-posts')
-}
-
-export async function toggleBlogPostFeatured(id: string, isFeatured: boolean) {
-  await requireAdmin()
-  const supabase = await createClient()
-
-  const { error } = await supabase
-    .from('blog_posts')
-    .update({
-      is_featured: isFeatured,
+    const updateData: Record<string, unknown> = {
+      status,
       updated_at: new Date().toISOString(),
-    })
-    .eq('id', id)
+    }
 
-  if (error) {
-    console.error('[Blog] Error toggling featured:', error)
-    throw new Error(error.message)
-  }
+    if (status === 'published') {
+      updateData.published_at = new Date().toISOString()
+    }
 
-  revalidatePath('/admin/blog/posts')
-  updateTag('blog-posts')
+    const { error } = await supabase
+      .from('blog_posts')
+      .update(updateData)
+      .eq('id', id)
+
+    if (error) {
+      console.error('[Blog] Error toggling post status:', error)
+      throw new AdminActionError('Could not change the post status. Please try again.')
+    }
+
+    revalidatePath('/admin/blog/posts')
+    updateTag('blog-posts')
+    return { success: true as const }
+  })
 }
 
-export async function bulkDeleteBlogPosts(ids: string[]) {
-  await requireAdmin()
-  const supabase = await createClient()
+export async function toggleBlogPostFeatured(id: string, isFeatured: boolean): Promise<AdminActionResult<{ success: true }>> {
+  return runAdminAction('toggleBlogPostFeatured', 'Could not change the featured setting. Please try again.', async () => {
+    await requireAdmin()
+    const supabase = await createClient()
 
-  // Delete tag associations first
-  await supabase.from('blog_post_tags').delete().in('post_id', ids)
+    const { error } = await supabase
+      .from('blog_posts')
+      .update({
+        is_featured: isFeatured,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', id)
 
-  const { error } = await supabase
-    .from('blog_posts')
-    .delete()
-    .in('id', ids)
+    if (error) {
+      console.error('[Blog] Error toggling featured:', error)
+      throw new AdminActionError('Could not change the featured setting. Please try again.')
+    }
 
-  if (error) {
-    throw new Error(error.message)
-  }
-
-  revalidatePath('/admin/blog/posts')
-  updateTag('blog-posts')
-  return { count: ids.length }
+    revalidatePath('/admin/blog/posts')
+    updateTag('blog-posts')
+    return { success: true as const }
+  })
 }
 
-export async function bulkToggleBlogPostStatus(ids: string[], status: 'draft' | 'published' | 'archived') {
-  await requireAdmin()
-  const supabase = await createClient()
+export async function bulkDeleteBlogPosts(ids: string[]): Promise<AdminActionResult<{ count: number }>> {
+  return runAdminAction('bulkDeleteBlogPosts', 'Could not delete these posts. Please try again.', async () => {
+    await requireAdmin()
+    const supabase = await createClient()
 
-  const updateData: Record<string, unknown> = {
-    status,
-    updated_at: new Date().toISOString(),
-  }
+    // Delete tag associations first
+    await supabase.from('blog_post_tags').delete().in('post_id', ids)
 
-  if (status === 'published') {
-    updateData.published_at = new Date().toISOString()
-  }
+    const { error } = await supabase
+      .from('blog_posts')
+      .delete()
+      .in('id', ids)
 
-  const { error } = await supabase
-    .from('blog_posts')
-    .update(updateData)
-    .in('id', ids)
+    if (error) {
+      console.error('[Blog] Error bulk deleting posts:', error)
+      throw new AdminActionError('Could not delete these posts. Please try again.')
+    }
 
-  if (error) {
-    throw new Error(error.message)
-  }
-
-  revalidatePath('/admin/blog/posts')
-  updateTag('blog-posts')
-  return { count: ids.length }
+    revalidatePath('/admin/blog/posts')
+    updateTag('blog-posts')
+    return { count: ids.length }
+  })
 }
 
-export async function bulkToggleBlogPostFeatured(ids: string[], isFeatured: boolean) {
-  await requireAdmin()
-  const supabase = await createClient()
+export async function bulkToggleBlogPostStatus(ids: string[], status: 'draft' | 'published' | 'archived'): Promise<AdminActionResult<{ count: number }>> {
+  return runAdminAction('bulkToggleBlogPostStatus', 'Could not change the status of these posts. Please try again.', async () => {
+    await requireAdmin()
+    const supabase = await createClient()
 
-  const { error } = await supabase
-    .from('blog_posts')
-    .update({ is_featured: isFeatured, updated_at: new Date().toISOString() })
-    .in('id', ids)
+    const updateData: Record<string, unknown> = {
+      status,
+      updated_at: new Date().toISOString(),
+    }
 
-  if (error) {
-    throw new Error(error.message)
-  }
+    if (status === 'published') {
+      updateData.published_at = new Date().toISOString()
+    }
 
-  revalidatePath('/admin/blog/posts')
-  updateTag('blog-posts')
-  return { count: ids.length }
+    const { error } = await supabase
+      .from('blog_posts')
+      .update(updateData)
+      .in('id', ids)
+
+    if (error) {
+      console.error('[Blog] Error bulk changing post status:', error)
+      throw new AdminActionError('Could not change the status of these posts. Please try again.')
+    }
+
+    revalidatePath('/admin/blog/posts')
+    updateTag('blog-posts')
+    return { count: ids.length }
+  })
+}
+
+export async function bulkToggleBlogPostFeatured(ids: string[], isFeatured: boolean): Promise<AdminActionResult<{ count: number }>> {
+  return runAdminAction('bulkToggleBlogPostFeatured', 'Could not change the featured setting of these posts. Please try again.', async () => {
+    await requireAdmin()
+    const supabase = await createClient()
+
+    const { error } = await supabase
+      .from('blog_posts')
+      .update({ is_featured: isFeatured, updated_at: new Date().toISOString() })
+      .in('id', ids)
+
+    if (error) {
+      console.error('[Blog] Error bulk changing featured:', error)
+      throw new AdminActionError('Could not change the featured setting of these posts. Please try again.')
+    }
+
+    revalidatePath('/admin/blog/posts')
+    updateTag('blog-posts')
+    return { count: ids.length }
+  })
 }

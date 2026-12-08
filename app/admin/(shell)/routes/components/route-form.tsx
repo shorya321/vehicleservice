@@ -147,13 +147,13 @@ export function RouteForm({ route }: RouteFormProps) {
         existingImage: !imageBase64 && imagePreview ? imagePreview : null,
       }
 
-      if (route) {
-        await updateRoute(route.id, payload)
-        toast.success("Route updated successfully")
-      } else {
-        await createRoute(payload)
-        toast.success("Route created successfully")
+      // A refusal comes back as { error }: a thrown message is hidden in production.
+      const result = route ? await updateRoute(route.id, payload) : await createRoute(payload)
+      if ('error' in result) {
+        toast.error(result.error)
+        return
       }
+      toast.success(route ? "Route updated successfully" : "Route created successfully")
       
       router.push('/admin/routes')
       router.refresh()
