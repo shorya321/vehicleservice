@@ -2,7 +2,7 @@
  * Removing a driver or vehicle that still has work (vendor audit 2026-12-04, #9).
  *
  * Deleting a vehicle cleared it off accepted trips without a word (booking_assignments
- * FK is ON DELETE SET NULL), left its holds behind, and failed with a raw foreign-key
+ * FK was ON DELETE SET NULL), left its holds behind, and failed with a raw foreign-key
  * error when a direct booking had ever used it. Deleting or terminating a driver hid them
  * while upcoming trips still named them. Now:
  * - a driver cannot be deleted or terminated while they have upcoming work;

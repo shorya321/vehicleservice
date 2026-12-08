@@ -1,0 +1,5 @@
+-- Undo 20261208045200: vehicle delete clears it off its trips again.
+alter table public.booking_assignments
+  drop constraint booking_assignments_vehicle_id_fkey,
+  add constraint booking_assignments_vehicle_id_fkey
+    foreign key (vehicle_id) references public.vehicles(id) on delete set null;

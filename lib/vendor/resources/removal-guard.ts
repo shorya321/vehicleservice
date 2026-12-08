@@ -2,7 +2,9 @@
  * Whether a vendor may remove a driver or vehicle (vendor audit 2026-12-04, #9).
  *
  * Deleting a vehicle cleared it off its trips without a word (booking_assignments.vehicle_id
- * is ON DELETE SET NULL), left its holds behind and lost the record of which car did a past
+ * was ON DELETE SET NULL; since migration 20261208045200 it is NO ACTION, so the database
+ * also refuses a vehicle any trip uses, closing the gap between this check and the
+ * delete), left its holds behind and lost the record of which car did a past
  * trip; a direct booking that ever used it made the delete fail with a raw foreign-key error.
  * Deleting or terminating a driver hid them while upcoming trips still named them.
  *

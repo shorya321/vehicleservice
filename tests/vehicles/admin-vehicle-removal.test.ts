@@ -2,7 +2,7 @@
  * Admin vehicle delete and vendor move (vendor audit 2026-12-04, #9 follow-up).
  *
  * Admin → Vehicles deleted a vehicle with no trip check: upcoming trips silently lost
- * their vehicle (booking_assignments.vehicle_id is ON DELETE SET NULL), past trips lost
+ * their vehicle (booking_assignments.vehicle_id was ON DELETE SET NULL), past trips lost
  * the record of which car did them, a direct booking made it fail with the raw database
  * text, and calendar blocks were left behind. Now, like the vendor portal:
  * - upcoming work refuses, naming the trips; any trip history refuses too;
