@@ -27,7 +27,6 @@ import { Loader2, User, Car, CheckCircle, XCircle, AlertCircle, Calendar, Plus }
 import { acceptAndAssignResources, checkResourceAvailabilityForBooking } from '../actions'
 import { QuickAddDriverModal } from './quick-add-driver-modal'
 import {
-  DEFAULT_TRIP_DURATION_HOURS,
   MAX_TRIP_DURATION_HOURS,
   MIN_TRIP_DURATION_HOURS,
   tripEndFrom,
@@ -38,6 +37,8 @@ import Link from 'next/link'
 interface AssignResourcesModalProps {
   assignmentId: string
   bookingNumber: string
+  /** True for Change Assignment on a trip the vendor already accepted. */
+  isChange?: boolean
   onClose: () => void
 }
 
@@ -86,6 +87,7 @@ interface Vehicle {
 export function AssignResourcesModal({
   assignmentId,
   bookingNumber,
+  isChange = false,
   onClose,
 }: AssignResourcesModalProps) {
   const router = useRouter()
@@ -98,8 +100,19 @@ export function AssignResourcesModal({
   const [showQuickAddDriver, setShowQuickAddDriver] = useState(false)
   // How long this booking holds the vehicle and driver. Both are released for other
   // bookings once the window ends, so the vendor sets it to the real length of the job.
-  const [durationHours, setDurationHours] = useState<number>(DEFAULT_TRIP_DURATION_HOURS)
-  const [durationInput, setDurationInput] = useState<string>(String(DEFAULT_TRIP_DURATION_HOURS))
+  // Null until the first check answers: the server says what to open on, which for an
+  // accepted trip is the hold it already has (vendor audit follow-up #2).
+  const [durationHours, setDurationHours] = useState<number | null>(null)
+  const [durationInput, setDurationInput] = useState<string>('')
+  // The hours the lists on screen were checked for, so adopting the server's answer does
+  // not trigger a second identical check.
+  const lastCheckedHoursRef = useRef<number | null>(null)
+  // Only the newest check may update the dialog; a slow earlier answer is dropped.
+  const requestSeqRef = useRef(0)
+  // Change Assignment pre-selects the trip's current driver and vehicle once, on open.
+  const preselectedRef = useRef(false)
+  const [assignmentStatus, setAssignmentStatus] = useState<string | null>(null)
+  const [currentUnavailable, setCurrentUnavailable] = useState({ driver: false, vehicle: false })
   const [pickupIso, setPickupIso] = useState<string | null>(null)
   // Server-computed, never derived from the browser clock, so the warning cannot flicker
   // or disagree with the availability answer it is explaining.
@@ -109,10 +122,12 @@ export function AssignResourcesModal({
   const [minimumHours, setMinimumHours] = useState(MIN_TRIP_DURATION_HOURS)
   const durationTouchedRef = useRef(false)
 
-  const loadResources = useCallback(async (hours: number) => {
+  const loadResources = useCallback(async (hours?: number) => {
+    const seq = ++requestSeqRef.current
     setIsLoading(true)
     try {
       const availabilityData = await checkResourceAvailabilityForBooking(assignmentId, hours)
+      if (seq !== requestSeqRef.current) return
       // Refusals arrive as { error }: a thrown message is replaced in production (#11).
       if ('error' in availabilityData) {
         toast.error(availabilityData.error)
@@ -124,8 +139,9 @@ export function AssignResourcesModal({
       setPickupHasPassed(availabilityData.pickupHasPassed)
       setBookedHours(availabilityData.bookedHours ?? null)
       setMinimumHours(availabilityData.minimumHoldHours)
-      // The server widens the window to cover a paid hourly hire; adopt that length until the
-      // vendor types their own.
+      lastCheckedHoursRef.current = availabilityData.durationHours
+      // The server picks the opening length (the trip's saved hold, or the hourly minimum);
+      // adopt it until the vendor types their own.
       if (!durationTouchedRef.current && availabilityData.durationHours !== hours) {
         setDurationHours(availabilityData.durationHours)
         setDurationInput(String(availabilityData.durationHours))
@@ -143,26 +159,45 @@ export function AssignResourcesModal({
           ? ''
           : current
       )
+
+      // First answer only: start Change Assignment on what the trip holds. A driver or
+      // vehicle that can no longer take it is left unselected, with a note saying why.
+      if (!preselectedRef.current) {
+        preselectedRef.current = true
+        setAssignmentStatus(availabilityData.assignmentStatus)
+        const current = availabilityData.current
+        if (current) {
+          const driverOk = availabilityData.drivers.some(
+            (d) => d.id === current.driverId && d.availability?.available
+          )
+          const vehicleOk = availabilityData.vehicles.some(
+            (v) => v.id === current.vehicleId && v.availability?.available
+          )
+          setSelectedDriverId(driverOk ? current.driverId : '')
+          setSelectedVehicleId(vehicleOk ? current.vehicleId : '')
+          setCurrentUnavailable({ driver: !driverOk, vehicle: !vehicleOk })
+        }
+      }
     } catch (error) {
       // Only a network failure or an unexpected crash lands here; its message is not for
       // the vendor (production replaces it), so show a plain one.
+      if (seq !== requestSeqRef.current) return
       console.error(error)
       toast.error('Could not load your drivers and vehicles. Please try again.')
     } finally {
-      setIsLoading(false)
+      if (seq === requestSeqRef.current) setIsLoading(false)
     }
   }, [assignmentId])
 
-  // First open loads immediately; later duration edits are debounced so typing "12" does
-  // not fire a check for "1" as well.
-  const hasLoadedRef = useRef(false)
-
+  // Opening asks with no hours, so the server answers with the right starting length. Later
+  // edits are debounced so typing "12" does not fire a check for "1" as well. Running the
+  // open twice (React dev mode) is harmless: only the newest answer is used.
   useEffect(() => {
-    if (!hasLoadedRef.current) {
-      hasLoadedRef.current = true
-      loadResources(durationHours)
+    if (durationHours === null) {
+      void loadResources()
       return
     }
+    if (durationHours === lastCheckedHoursRef.current) return
 
     const timer = setTimeout(() => loadResources(durationHours), 400)
     return () => clearTimeout(timer)
@@ -180,9 +215,9 @@ export function AssignResourcesModal({
   }
 
   // Snap the box back to the value actually in use if the vendor left it empty or invalid.
-  const handleDurationBlur = () => setDurationInput(String(durationHours))
+  const handleDurationBlur = () => setDurationInput(durationHours === null ? '' : String(durationHours))
 
-  const releaseAtLabel = pickupIso
+  const releaseAtLabel = pickupIso && durationHours !== null
     ? format(toBookingTz(tripEndFrom(new Date(pickupIso), durationHours).toISOString()), 'd MMM yyyy, HH:mm')
     : null
 
@@ -191,7 +226,7 @@ export function AssignResourcesModal({
     : null
 
   const handleDriverCreated = async (driver: { id: string; first_name: string; last_name: string }) => {
-    await loadResources(durationHours)
+    await loadResources(durationHours ?? undefined)
     setSelectedDriverId(driver.id)
   }
 
@@ -200,6 +235,7 @@ export function AssignResourcesModal({
       toast.error('Please select both driver and vehicle')
       return
     }
+    if (durationHours === null) return
 
     setIsSaving(true)
     try {
@@ -219,7 +255,7 @@ export function AssignResourcesModal({
       if (result.warning) {
         toast.warning(result.warning)
       } else {
-        toast.success(`Assigned. Released ${releaseAtLabel ? `on ${releaseAtLabel}` : 'after the booking window'}.`)
+        toast.success(`${changing ? 'Saved' : 'Assigned'}. Released ${releaseAtLabel ? `on ${releaseAtLabel}` : 'after the booking window'}.`)
       }
 
       router.refresh()
@@ -234,13 +270,17 @@ export function AssignResourcesModal({
     }
   }
 
+  const changing = isChange || assignmentStatus === 'accepted'
+
   return (
     <Dialog open onOpenChange={onClose}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Assign Driver & Vehicle</DialogTitle>
+          <DialogTitle>{changing ? 'Change Driver & Vehicle' : 'Assign Driver & Vehicle'}</DialogTitle>
           <DialogDescription>
-            Assign a driver and vehicle for booking #{bookingNumber}
+            {changing
+              ? `Change the driver, vehicle or duration for booking #${bookingNumber}`
+              : `Assign a driver and vehicle for booking #${bookingNumber}`}
           </DialogDescription>
           <div className="mt-2 flex items-center gap-2">
             <Calendar className="h-4 w-4 text-muted-foreground" />
@@ -279,7 +319,7 @@ export function AssignResourcesModal({
               value={durationInput}
               onChange={(e) => handleDurationChange(e.target.value)}
               onBlur={handleDurationBlur}
-              disabled={isSaving}
+              disabled={isSaving || durationHours === null}
             />
             <p className="text-xs text-muted-foreground">
               {bookedHours ? `Hourly hire of ${bookedHours} hours, so the minimum hold is ${minimumHours} hours. ` : ''}
@@ -364,6 +404,11 @@ export function AssignResourcesModal({
                 </SelectContent>
               </Select>
             )}
+            {currentUnavailable.driver && !selectedDriverId && !isLoading && (
+              <p className="text-xs text-amber-700 dark:text-amber-400">
+                The driver on this trip can no longer take it. Choose another driver.
+              </p>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -432,6 +477,11 @@ export function AssignResourcesModal({
                 </SelectContent>
               </Select>
             )}
+            {currentUnavailable.vehicle && !selectedVehicleId && !isLoading && (
+              <p className="text-xs text-amber-700 dark:text-amber-400">
+                The vehicle on this trip can no longer take it. Choose another vehicle.
+              </p>
+            )}
           </div>
         </div>
 
@@ -442,13 +492,15 @@ export function AssignResourcesModal({
           <Button
             size="sm"
             onClick={handleAssign} 
-            disabled={isSaving || !selectedDriverId || !selectedVehicleId}
+            disabled={isSaving || durationHours === null || !selectedDriverId || !selectedVehicleId}
           >
             {isSaving ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Assigning...
+                {changing ? 'Saving' : 'Assigning...'}
               </>
+            ) : changing ? (
+              'Save Changes'
             ) : (
               'Accept & Assign'
             )}

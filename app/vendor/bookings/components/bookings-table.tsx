@@ -60,6 +60,7 @@ export function BookingsTable({ bookings }: BookingsTableProps) {
   const [assignModalData, setAssignModalData] = useState<{
     assignmentId: string
     bookingNumber: string
+    isChange?: boolean
   } | null>(null)
   const [rejectModalData, setRejectModalData] = useState<{
     assignmentId: string
@@ -403,7 +404,8 @@ export function BookingsTable({ bookings }: BookingsTableProps) {
                             <DropdownMenuItem
                               onClick={() => setAssignModalData({
                                 assignmentId: assignment.id,
-                                bookingNumber: assignment.booking.trip_number || assignment.booking.booking_number
+                                bookingNumber: assignment.booking.trip_number || assignment.booking.booking_number,
+                                isChange: true,
                               })}
                             >
                               <UserCheck className="mr-2 h-4 w-4" />
@@ -451,6 +453,7 @@ export function BookingsTable({ bookings }: BookingsTableProps) {
         <AssignResourcesModal
           assignmentId={assignModalData.assignmentId}
           bookingNumber={assignModalData.bookingNumber}
+          isChange={assignModalData.isChange}
           onClose={() => setAssignModalData(null)}
         />
       )}

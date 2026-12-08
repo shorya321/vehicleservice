@@ -558,6 +558,7 @@ export function BookingDetail({ booking }: BookingDetailProps) {
         <AssignResourcesModal
           assignmentId={booking.assignmentId}
           bookingNumber={reference}
+          isChange={isAccepted}
           onClose={() => setShowAssign(false)}
         />
       )}

@@ -15,6 +15,11 @@ import type {
 } from '@/lib/vendor/bookings/types'
 import { assertHoldCoversBooking, defaultHoldHours, minimumHoldHours, parseDurationHours, tripEndFrom } from '@/lib/vendor/bookings/duration'
 import {
+  currentAssignmentSelection,
+  openingHoldHours,
+  sendsAssignmentNotices,
+} from '@/lib/vendor/bookings/change-assignment'
+import {
   findResourceConflicts,
   getBusyResourceWindows,
 } from '@/lib/vendor/direct-bookings/availability'
@@ -657,6 +662,12 @@ async function acceptAndAssignResourcesBody(
     )
   }
 
+  // A re-save from Change Assignment keeps the original acceptance time, and only a first
+  // accept or a new driver is worth an email: the notices carry the driver's details and
+  // nothing about the vehicle (vendor audit follow-up #2).
+  const firstAcceptance = assignment.status === 'pending' || !assignment.accepted_at
+  const notifyPeople = sendsAssignmentNotices(assignment, driverId)
+
   // Vendors can only read booking_assignments under RLS, so this writes with the service
   // role. It stays scoped to this vendor's row, and to a status that is still open, so a
   // row that closed after the check above is refused rather than silently re-opened.
@@ -666,7 +677,7 @@ async function acceptAndAssignResourcesBody(
       driver_id: driverId,
       vehicle_id: vehicleId,
       status: 'accepted',
-      accepted_at: new Date().toISOString(),
+      ...(firstAcceptance ? { accepted_at: new Date().toISOString() } : {}),
       estimated_duration_hours: holdHours
     })
     .eq('id', assignmentId)
@@ -724,7 +735,7 @@ async function acceptAndAssignResourcesBody(
 
   // Send driver assignment email (non-blocking)
   try {
-    if (driverCheck.email) {
+    if (notifyPeople && driverCheck.email) {
       const { data: vendorInfo } = await adminClient
         .from('vendor_applications')
         .select('business_name')
@@ -788,7 +799,9 @@ async function acceptAndAssignResourcesBody(
       pickupTime: format(pickupDt, 'h:mm a'),
     }
 
-    if (booking.bookingType === 'customer') {
+    if (!notifyPeople) {
+      // Same driver as before: the customer and business already have these details.
+    } else if (booking.bookingType === 'customer') {
       if (booking.customerEmail) {
         await sendBookingDriverAssignedEmail({
           ...tripDetails,
@@ -1027,9 +1040,24 @@ async function checkResourceAvailabilityForBookingBody(
     throw new VendorActionError('Booking not found')
   }
 
+  // What the trip holds now, so Change Assignment opens on it instead of empty at 3 hours
+  // (vendor audit follow-up #2). Scoped to this vendor, so another vendor's assignment id
+  // is refused rather than answered.
+  const { data: assignmentRow } = await adminClient
+    .from('booking_assignments')
+    .select('status, driver_id, vehicle_id, estimated_duration_hours')
+    .eq('id', assignmentId)
+    .eq('vendor_id', vendorApp.id)
+    .maybeSingle()
+
+  if (!assignmentRow) {
+    throw new VendorActionError('Assignment not found. Please refresh and try again.')
+  }
+
   // Check the window the booking will actually hold: never shorter than a paid hourly hire.
+  // With no hours given (the dialog opening), an accepted trip keeps its saved hold.
   if (durationHours === undefined || durationHours === null) {
-    holdHours = defaultHoldHours(booking.durationHours)
+    holdHours = openingHoldHours(assignmentRow, booking.durationHours)
   }
   holdHours = Math.max(holdHours, minimumHoldHours(booking.durationHours))
 
@@ -1125,6 +1153,10 @@ async function checkResourceAvailabilityForBookingBody(
 
   return {
     durationHours: holdHours,
+    /** 'accepted' means the dialog is changing a trip the vendor already took. */
+    assignmentStatus: assignmentRow.status as string,
+    /** The driver and vehicle the trip holds now, for the dialog to pre-select. */
+    current: currentAssignmentSelection(assignmentRow),
     /** Hours the customer paid for on an hourly hire; the hold may not be shorter. */
     bookedHours: booking.durationHours,
     minimumHoldHours: minimumHoldHours(booking.durationHours),
