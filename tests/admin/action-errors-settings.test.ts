@@ -124,14 +124,15 @@ describe('general settings', () => {
   })
 
   it('say a favicon type the storage bucket refuses cannot be uploaded, instead of inviting a retry', async () => {
-    // user-uploads allows jpeg/png/gif/webp/svg; the favicon picker also offers .ico.
+    // user-uploads allows ICO since migration 20261209054110; should the bucket ever
+    // refuse a type again, the message names what works instead of inviting a retry.
     storageError = { message: 'mime type image/x-icon is not supported' }
     const form = new FormData()
     form.append('file', new File(['x'], 'favicon.ico', { type: 'image/x-icon' }))
     form.append('type', 'favicon')
     await expect(uploadSiteLogo(form)).resolves.toEqual({
       url: null,
-      error: 'ICO files cannot be uploaded. Use a PNG or SVG favicon.',
+      error: 'This file type cannot be uploaded. Use a PNG, SVG or ICO favicon.',
     })
   })
 

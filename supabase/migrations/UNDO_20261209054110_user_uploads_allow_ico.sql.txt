@@ -1,0 +1,4 @@
+-- Undo for 20261209054110_user_uploads_allow_ico: back to the list before it.
+UPDATE storage.buckets
+   SET allowed_mime_types = ARRAY['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml']
+ WHERE id = 'user-uploads';

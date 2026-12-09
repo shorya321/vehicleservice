@@ -162,13 +162,13 @@ export async function uploadSiteLogo(
 
     if (uploadError) {
       const message = dbRefusalMessage('uploadSiteLogo', uploadError, 'Could not upload the logo. Please try again.')
-      // The user-uploads bucket refuses image/x-icon, which the favicon picker offers;
-      // retrying can never help, so say what will work instead.
+      // A type the user-uploads bucket refuses: retrying can never help, so say what
+      // will work instead. (The bucket allows ICO since migration 20261209054110.)
       if (/mime type .+ is not supported/i.test(uploadError.message)) {
         return {
           url: null,
           error: isFavicon
-            ? 'ICO files cannot be uploaded. Use a PNG or SVG favicon.'
+            ? 'This file type cannot be uploaded. Use a PNG, SVG or ICO favicon.'
             : 'This file type cannot be uploaded. Use JPEG, PNG, WebP or SVG.',
         }
       }
