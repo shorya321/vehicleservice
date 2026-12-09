@@ -12,26 +12,17 @@ import { businessTripCreationSchema } from '@/lib/business/trips/schemas';
 import { getBusinessTripSettings } from '@/lib/business/trips/settings-server';
 import { priceBusinessTrip } from '@/lib/business/trips/price-trip-server';
 import { activityLogger } from '@/lib/business/activity/log';
+import {
+  BOOKING_CREATE_FAILED,
+  WALLET_REFUSAL_PUBLIC,
+  walletRefusal,
+  walletRefusalResponse,
+} from '@/lib/business/bookings/wallet-refusal';
 import { noticeLowBalance, noticeSpendingLimit } from './wallet-notices';
 import { sendTripCreatedEmails } from './trip-emails';
 
 /** Mail goes out inside after(); see ../route.ts for why 60. */
 export const maxDuration = 60;
-
-function rejectionReason(message: string): string | null {
-  if (message.includes('Insufficient wallet balance')) return 'insufficient_balance';
-  if (message.includes('spending limit exceeded')) return 'spending_limit_exceeded';
-  if (message.includes('Wallet is frozen')) return 'wallet_frozen';
-  if (message.includes('not active')) return 'account_not_active';
-  return null;
-}
-
-const PUBLIC_REASON: Record<string, string> = {
-  insufficient_balance: 'The wallet balance was not enough to cover this booking',
-  spending_limit_exceeded: 'A spending limit set on this wallet was reached',
-  wallet_frozen: 'The wallet is frozen',
-  account_not_active: 'The business account is not active',
-};
 
 /**
  * POST /api/business/bookings/trips
@@ -91,30 +82,30 @@ export const POST = requireBusinessAuth(async (request: Request, user) => {
 
     if (error) {
       console.error('Business trip creation error:', error);
-      const reason = rejectionReason(error.message);
+      const reason = walletRefusal(error.message);
       if (reason) {
         await activityLogger(user, request)('wallet.payment_rejected', {
           amount: trip.quote.total,
           currency: 'AED',
           metadata: {
             reason_code: reason,
-            reason_public: PUBLIC_REASON[reason],
+            reason_public: WALLET_REFUSAL_PUBLIC[reason],
             attempted_by_label: user.memberName ?? user.memberEmail ?? 'A team member',
           },
         });
       }
-      if (reason === 'insufficient_balance') return apiError('Insufficient wallet balance. Please add credits.', 402);
-      if (reason === 'account_not_active') return apiError('Business account is not active. Contact support.', 403);
-      if (reason === 'wallet_frozen') return apiError('Your wallet is frozen. Contact support.', 403);
       if (error.message.includes('price_signature_nonce')) {
         return apiError('This booking quote has already been used. Please get a new quote.', 409);
       }
       if (reason === 'spending_limit_exceeded') {
-        const isDaily = error.message.includes('Daily');
-        void noticeSpendingLimit(supabaseAdmin, user.businessAccountId, isDaily, trip.quote.total);
-        return apiError(`${isDaily ? 'Daily' : 'Monthly'} spending limit exceeded. Contact administrator.`, 402);
+        void noticeSpendingLimit(supabaseAdmin, user.businessAccountId, error.message.includes('Daily'), trip.quote.total);
       }
-      return apiError('Failed to create booking', 500);
+      if (reason) {
+        const refusal = walletRefusalResponse(reason, error.message);
+        return apiError(refusal.error, refusal.status);
+      }
+      // A database failure: rolled back, nothing charged, its text is not for the user.
+      return apiError(BOOKING_CREATE_FAILED, 500);
     }
 
     const result = (created ?? {}) as { group_id?: string | null; group_number?: string | null; booking_ids?: string[] };

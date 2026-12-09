@@ -142,12 +142,20 @@ export const POST = requireBusinessAuth(
       if (error) {
         console.error('Booking cancellation error:', error);
 
-        // Check for specific errors
+        // The function refuses a booking already settled ("Cannot cancel booking with
+        // status: completed"): say so plainly. Anything else is a database failure whose
+        // text (relations, row ids) is not for the user; nothing changed either way.
         if (error.message.includes('Cannot cancel booking')) {
-          return apiError(error.message, 400);
+          return apiError(
+            'This booking can no longer be cancelled. Refresh the page to see its current status.',
+            400
+          );
         }
 
-        return apiError(error.message || 'Failed to cancel booking', 500);
+        return apiError(
+          'We could not cancel this booking. Please try again, and contact support if it keeps happening.',
+          500
+        );
       }
 
       // The RPC returns what it actually did, which is nothing: refund_amount is

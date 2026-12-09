@@ -24,6 +24,12 @@ import { BUSINESS_BASE_CURRENCY, convertFromAed } from '@/lib/business/wallet-op
 import { verifyBusinessQuoteSignature } from '@/lib/security/booking-hmac';
 import { calculateBusinessBookingPrice } from '@/lib/business/price-calculation';
 import { activityLogger } from '@/lib/business/activity/log';
+import {
+  BOOKING_CREATE_FAILED,
+  WALLET_REFUSAL_PUBLIC,
+  walletRefusal,
+  walletRefusalResponse,
+} from '@/lib/business/bookings/wallet-refusal';
 import { getBookingTimezone } from '@/lib/business/utils/timezone';
 
 /**
@@ -166,15 +172,7 @@ export const POST = requireBusinessAuth(async (request: NextRequest, user) => {
       // RAISE, which rolls the whole transaction back and takes any log row
       // with it. This is the only place a refusal can be recorded, and it is
       // the row that answers "why did my staff say they could not book".
-      const rejectionReason = error.message.includes('Insufficient wallet balance')
-        ? 'insufficient_balance'
-        : error.message.includes('spending limit exceeded')
-          ? 'spending_limit_exceeded'
-          : error.message.includes('Wallet is frozen')
-            ? 'wallet_frozen'
-            : error.message.includes('not active')
-              ? 'account_not_active'
-              : null;
+      const rejectionReason = walletRefusal(error.message);
 
       if (rejectionReason) {
         await activityLogger(user, request)('wallet.payment_rejected', {
@@ -184,27 +182,10 @@ export const POST = requireBusinessAuth(async (request: NextRequest, user) => {
             reason_code: rejectionReason,
             // A curated sentence, never error.message: that string can carry the
             // exact balance and limits, and it is not written for an owner.
-            reason_public:
-              rejectionReason === 'insufficient_balance'
-                ? 'The wallet balance was not enough to cover this booking'
-                : rejectionReason === 'spending_limit_exceeded'
-                  ? 'A spending limit set on this wallet was reached'
-                  : rejectionReason === 'wallet_frozen'
-                    ? 'The wallet is frozen'
-                    : 'The business account is not active',
+            reason_public: WALLET_REFUSAL_PUBLIC[rejectionReason],
             attempted_by_label: user.memberName ?? user.memberEmail ?? 'A team member',
           },
         });
-      }
-
-      // Check for insufficient balance error
-      if (error.message.includes('Insufficient wallet balance')) {
-        return apiError('Insufficient wallet balance. Please add credits.', 402);
-      }
-
-      // Check for account status errors
-      if (error.message.includes('not active')) {
-        return apiError('Business account is not active. Contact support.', 403);
       }
 
       // Check for nonce replay (duplicate signature usage)
@@ -213,7 +194,7 @@ export const POST = requireBusinessAuth(async (request: NextRequest, user) => {
       }
 
       // Check for spending limit exceeded errors and send notifications
-      if (error.message.includes('spending limit exceeded')) {
+      if (rejectionReason === 'spending_limit_exceeded') {
         const isDailyLimit = error.message.includes('Daily');
         const limitType = isDailyLimit ? 'daily' : 'monthly';
 
@@ -287,13 +268,16 @@ export const POST = requireBusinessAuth(async (request: NextRequest, user) => {
           }
         })();
 
-        return apiError(
-          `${isDailyLimit ? 'Daily' : 'Monthly'} spending limit exceeded. Contact administrator.`,
-          402
-        );
       }
 
-      return apiError(error.message || 'Failed to create booking', 500);
+      if (rejectionReason) {
+        const refusal = walletRefusalResponse(rejectionReason, error.message);
+        return apiError(refusal.error, refusal.status);
+      }
+
+      // Anything else is a database failure: the transaction rolled back, nothing was
+      // charged, and its text (constraint names, row ids) is not for the user.
+      return apiError(BOOKING_CREATE_FAILED, 500);
     }
 
     // Insert verified addons (server-verified prices, not client-sent)
