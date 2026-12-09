@@ -27,6 +27,7 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { createServiceCode, updateServiceCode } from '../actions'
 import type { ServiceCode } from '../actions'
+import { serviceCodeSchema } from '../code-rule'
 
 const SERVICE_TYPES = [
   { value: 'transfer', label: 'Transfer' },
@@ -37,11 +38,7 @@ const SERVICE_TYPES = [
 ]
 
 const formSchema = z.object({
-  code: z
-    .string()
-    .min(1, 'Code is required')
-    .max(4, 'Code must be 4 characters or less')
-    .regex(/^[A-Z]+$/, 'Code must be uppercase letters only'),
+  code: serviceCodeSchema,
   description: z.string().min(1, 'Description is required'),
   service_type: z.string().min(1, 'Service type is required'),
   is_active: z.boolean(),
@@ -104,7 +101,7 @@ export function ServiceCodeForm({ initialData }: ServiceCodeFormProps) {
                       {...field}
                       placeholder="TAH"
                       className="font-mono uppercase"
-                      maxLength={4}
+                      maxLength={6}
                       disabled={isEditing}
                       onChange={(e) =>
                         field.onChange(e.target.value.toUpperCase())

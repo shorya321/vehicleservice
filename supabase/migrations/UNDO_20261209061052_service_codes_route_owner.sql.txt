@@ -1,0 +1,45 @@
+-- Undo for 20261209061052_service_codes_route_owner and 20261209061135_service_codes_route_owner_keep_history.
+-- Restores the old derive (natural code only, shared by colliding routes) and drops the
+-- owner columns. Suffixed codes already issued (e.g. THPOA) stay in service_codes and in
+-- trip numbers; they are harmless.
+CREATE OR REPLACE FUNCTION public.derive_transfer_service_code(p_from_location_type_id uuid, p_to_location_type_id uuid)
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  from_abbrev TEXT;
+  to_abbrev   TEXT;
+  from_label  TEXT;
+  to_label    TEXT;
+  candidate   TEXT;
+BEGIN
+  SELECT abbreviation, label INTO from_abbrev, from_label
+    FROM location_types WHERE id = p_from_location_type_id;
+  SELECT abbreviation, label INTO to_abbrev, to_label
+    FROM location_types WHERE id = p_to_location_type_id;
+
+  IF from_abbrev IS NULL OR to_abbrev IS NULL THEN
+    RETURN 'T';
+  END IF;
+
+  candidate := 'T' || from_abbrev || to_abbrev;
+
+  -- Auto-create service code if it doesn't exist yet
+  INSERT INTO service_codes (code, description, service_type)
+  VALUES (
+    candidate,
+    'Transfer ' || COALESCE(from_label, from_abbrev) || ' to ' || COALESCE(to_label, to_abbrev),
+    'transfer'
+  )
+  ON CONFLICT (code) DO NOTHING;
+
+  RETURN candidate;
+END;
+$function$;
+
+DROP INDEX IF EXISTS public.service_codes_route_idx;
+ALTER TABLE public.service_codes
+  DROP COLUMN IF EXISTS from_location_type_id,
+  DROP COLUMN IF EXISTS to_location_type_id;

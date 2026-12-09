@@ -19,6 +19,8 @@ function respond(q: FakeQuery): { data: unknown; error: unknown; count?: number 
   }
   const error = errors[key]
   if (error) return { data: null, error }
+  // Code edits return the rows they changed; an empty list now means the code is gone.
+  if (key === 'service_codes.update') return { data: [{ code: 'AUD' }], error: null }
   return { data: null, error: null }
 }
 

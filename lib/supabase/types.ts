@@ -3193,24 +3193,45 @@ export type Database = {
           code: string
           created_at: string | null
           description: string
+          from_location_type_id: string | null
           is_active: boolean | null
           service_type: string
+          to_location_type_id: string | null
         }
         Insert: {
           code: string
           created_at?: string | null
           description: string
+          from_location_type_id?: string | null
           is_active?: boolean | null
           service_type: string
+          to_location_type_id?: string | null
         }
         Update: {
           code?: string
           created_at?: string | null
           description?: string
+          from_location_type_id?: string | null
           is_active?: boolean | null
           service_type?: string
+          to_location_type_id?: string | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "service_codes_from_location_type_id_fkey"
+            columns: ["from_location_type_id"]
+            isOneToOne: false
+            referencedRelation: "location_types"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "service_codes_to_location_type_id_fkey"
+            columns: ["to_location_type_id"]
+            isOneToOne: false
+            referencedRelation: "location_types"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       site_settings: {
         Row: {

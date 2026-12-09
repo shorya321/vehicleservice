@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { requireAdmin } from '@/lib/auth/actions'
 import { dbRefusalMessage } from '@/lib/admin/actions/db-refusal'
 import { revalidatePath } from 'next/cache'
+import { SERVICE_CODE_MESSAGE, normaliseServiceCode } from './code-rule'
 
 export interface ServiceCodeFilters {
   search?: string
@@ -131,10 +132,15 @@ export async function createServiceCode(input: {
   is_active: boolean
 }): Promise<{ success: boolean; error?: string }> {
   await requireAdmin()
+
+  // The form checks this too; the server is the gate (a bypassed form stored "9!Q").
+  const code = normaliseServiceCode(input.code)
+  if (!code) return { success: false, error: SERVICE_CODE_MESSAGE }
+
   const supabase: AnyClient = await createClient()
 
   const { error } = await supabase.from('service_codes').insert({
-    code: input.code.toUpperCase(),
+    code,
     description: input.description,
     service_type: input.service_type,
     is_active: input.is_active,
@@ -142,7 +148,7 @@ export async function createServiceCode(input: {
 
   if (error) {
     if (error.code === '23505') {
-      return { success: false, error: `Code "${input.code}" already exists` }
+      return { success: false, error: `Code "${code}" already exists` }
     }
     return {
       success: false,
@@ -165,7 +171,7 @@ export async function updateServiceCode(
   await requireAdmin()
   const supabase: AnyClient = await createClient()
 
-  const { error } = await supabase
+  const { data: changed, error } = await supabase
     .from('service_codes')
     .update({
       description: input.description,
@@ -173,12 +179,18 @@ export async function updateServiceCode(
       is_active: input.is_active,
     })
     .eq('code', code)
+    .select('code')
 
   if (error) {
     return {
       success: false,
       error: dbRefusalMessage('updateServiceCode', error, 'Could not update the service code. Please try again.'),
     }
+  }
+
+  // Deleted while the form was open: nothing was saved, so do not say it was.
+  if (!changed?.length) {
+    return { success: false, error: 'This service code no longer exists. Refresh the page.' }
   }
 
   revalidatePath('/admin/service-codes')
