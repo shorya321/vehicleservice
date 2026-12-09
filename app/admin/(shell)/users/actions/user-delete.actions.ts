@@ -8,6 +8,7 @@ import {
   removeVehicleImages,
 } from "@/lib/vehicles/server-storage"
 import { revalidatePath } from "next/cache"
+import { BUSINESS_CHECK_FAILED, DELETION_CHECK_FAILED } from "./delete-messages"
 
 /**
  * Clean up the business side of a user before deleting them.
@@ -20,12 +21,16 @@ import { revalidatePath } from "next/cache"
  *               and cascades every child record, so refuse while other members
  *               still exist rather than destroying their data by surprise.
  */
+// Every check below guards a delete. A failed check must never read as "nothing
+// found": one timeout used to be enough to delete a business with its wallet history.
+
+/** The row count, or null when the count itself failed. */
 async function countRows(
   adminClient: SupabaseClient,
   table: string,
   column: string,
   value: string
-): Promise<number> {
+): Promise<number | null> {
   const { count, error } = await adminClient
     .from(table)
     .select('id', { count: 'exact', head: true })
@@ -33,7 +38,7 @@ async function countRows(
 
   if (error) {
     console.error(`Failed to count ${table}:`, error)
-    return 0
+    return null
   }
 
   return count ?? 0
@@ -41,17 +46,20 @@ async function countRows(
 
 /**
  * Describe what a business tenant still holds, so a refusal can name it.
- * Returns an empty array for a tenant with nothing worth preserving.
+ * Returns an empty array for a tenant with nothing worth preserving, and null when
+ * any count failed, so the caller refuses instead of treating it as empty.
  */
 async function describeBusinessData(
   adminClient: SupabaseClient,
   accountId: string
-): Promise<string[]> {
+): Promise<string[] | null> {
   const [bookings, quotations, walletTx] = await Promise.all([
     countRows(adminClient, 'business_bookings', 'business_account_id', accountId),
     countRows(adminClient, 'business_quotations', 'business_account_id', accountId),
     countRows(adminClient, 'wallet_transactions', 'business_account_id', accountId),
   ])
+
+  if (bookings === null || quotations === null || walletTx === null) return null
 
   return [
     bookings > 0 && `${bookings} booking(s)`,
@@ -69,33 +77,56 @@ async function describeBusinessData(
  * fallback catches that case, but is marked `viaFallback` so it can only ever
  * produce a refusal, never the deletion of a tenant we are not certain about.
  */
+interface BusinessMembership {
+  id: string | null
+  role: string
+  business_account_id: string
+  viaFallback: boolean
+}
+
+/** A membership, null for a user with no business, or 'check-failed' when a lookup failed. */
 async function findBusinessAccountForUser(
   adminClient: SupabaseClient,
   userId: string
-): Promise<{ id: string | null; role: string; business_account_id: string; viaFallback: boolean } | null> {
-  const { data: membership } = await adminClient
+): Promise<BusinessMembership | null | 'check-failed'> {
+  const { data: membership, error: membershipError } = await adminClient
     .from('business_users')
     .select('id, role, business_account_id')
     .eq('auth_user_id', userId)
     .maybeSingle()
 
+  if (membershipError) {
+    console.error('Failed to look up business membership:', membershipError)
+    return 'check-failed'
+  }
+
   if (membership?.business_account_id) {
     return { ...membership, viaFallback: false }
   }
 
-  const { data: profile } = await adminClient
+  const { data: profile, error: profileError } = await adminClient
     .from('profiles')
     .select('email')
     .eq('id', userId)
     .maybeSingle()
 
+  if (profileError) {
+    console.error('Failed to look up profile email:', profileError)
+    return 'check-failed'
+  }
+
   if (!profile?.email) return null
 
-  const { data: account } = await adminClient
+  const { data: account, error: accountError } = await adminClient
     .from('business_accounts')
     .select('id')
     .eq('business_email', profile.email)
     .maybeSingle()
+
+  if (accountError) {
+    console.error('Failed to look up business account by email:', accountError)
+    return 'check-failed'
+  }
 
   if (!account) return null
 
@@ -106,20 +137,28 @@ export async function cleanupBusinessData(
   adminClient: SupabaseClient,
   userId: string
 ): Promise<{ error?: string }> {
-  const { data: profile } = await adminClient
+  const { data: profile, error: profileError } = await adminClient
     .from('profiles')
     .select('role')
     .eq('id', userId)
     .single()
 
+  // PGRST116 is a missing profile row: nothing to read, not a failed read.
+  if (profileError && profileError.code !== 'PGRST116') {
+    console.error('Failed to look up user role:', profileError)
+    return { error: BUSINESS_CHECK_FAILED }
+  }
+
   const businessUser = await findBusinessAccountForUser(adminClient, userId)
 
+  if (businessUser === 'check-failed') return { error: BUSINESS_CHECK_FAILED }
   if (!businessUser?.business_account_id) return {}
 
   // Found only by email, so the membership link is broken. Never delete a tenant
   // on that evidence - refuse if it holds anything, otherwise leave it alone.
   if (businessUser.viaFallback) {
     const held = await describeBusinessData(adminClient, businessUser.business_account_id)
+    if (held === null) return { error: BUSINESS_CHECK_FAILED }
     if (held.length > 0) {
       return {
         error: `This user's business account still has ${held.join(', ')}. Delete the business from Businesses first, then delete this user.`,
@@ -174,6 +213,8 @@ export async function cleanupBusinessData(
     .maybeSingle()
 
   const held = await describeBusinessData(adminClient, businessUser.business_account_id)
+
+  if (held === null) return { error: BUSINESS_CHECK_FAILED }
 
   if (held.length > 0) {
     const name = account?.business_name ?? 'their business'
@@ -247,11 +288,14 @@ export async function deleteCustomerBookings(
  * vendor_direct_bookings also pins the vendor's vehicles and drivers through
  * ON DELETE RESTRICT, so a vendor's own direct bookings block them twice over.
  * Report these up front rather than letting the admin see a bare failure.
+ *
+ * Returns null when any check failed. Callers must refuse then: going ahead deleted
+ * the user's bookings and the auth delete failed afterwards anyway.
  */
 export async function findDeletionBlockers(
   adminClient: SupabaseClient,
   userId: string
-): Promise<string[]> {
+): Promise<string[] | null> {
   const blockers: string[] = []
 
   // Direct bookings this user created (the constraint that actually fires).
@@ -262,6 +306,7 @@ export async function findDeletionBlockers(
 
   if (createdError) {
     console.error('Failed to check vendor_direct_bookings.created_by:', createdError)
+    return null
   } else if (createdBookings) {
     blockers.push(`${createdBookings} direct booking(s) they created`)
   }
@@ -276,6 +321,7 @@ export async function findDeletionBlockers(
 
   if (applicationError) {
     console.error('Failed to look up vendor application:', applicationError)
+    return null
   } else if (application) {
     const { count: vendorBookings, error: vendorError } = await adminClient
       .from('vendor_direct_bookings')
@@ -284,6 +330,7 @@ export async function findDeletionBlockers(
 
     if (vendorError) {
       console.error('Failed to check vendor_direct_bookings.vendor_id:', vendorError)
+      return null
     } else if (vendorBookings) {
       blockers.push(`${vendorBookings} direct booking(s) on their vendor account`)
     }
@@ -297,6 +344,7 @@ export async function findDeletionBlockers(
 
   if (settingsError) {
     console.error('Failed to check site_settings.updated_by:', settingsError)
+    return null
   } else if (settingsRows) {
     blockers.push(`${settingsRows} site settings record(s)`)
   }
@@ -351,6 +399,7 @@ export async function deleteUser(id: string) {
 
     // Report what is pinning this user before destroying anything.
     const blockers = await findDeletionBlockers(adminClient, id)
+    if (blockers === null) return { error: DELETION_CHECK_FAILED }
     if (blockers.length > 0) {
       return {
         error: `This user cannot be deleted because they are still linked to: ${blockers.join(', ')}. Remove these records first, then try again.`,

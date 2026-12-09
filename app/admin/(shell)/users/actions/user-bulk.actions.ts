@@ -13,6 +13,7 @@ import {
   deleteCustomerBookings,
   findDeletionBlockers,
 } from "./user-delete.actions"
+import { DELETION_CHECK_FAILED } from "./delete-messages"
 
 // Not exported: files with 'use server' may only export async functions.
 interface BulkDeleteUsersResult {
@@ -58,6 +59,10 @@ export async function bulkDeleteUsers(
       // Report what is pinning this user instead of attempting a delete that
       // the database will reject with an opaque foreign key error.
       const blockers = await findDeletionBlockers(supabaseAdmin, userId)
+      if (blockers === null) {
+        failed.push({ id: userId, reason: DELETION_CHECK_FAILED })
+        continue
+      }
       if (blockers.length > 0) {
         failed.push({ id: userId, reason: `Still linked to: ${blockers.join(', ')}` })
         continue
