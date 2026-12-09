@@ -9,6 +9,11 @@ import { createClient } from '@/lib/supabase/server';
 import { apiSuccess, apiError, withErrorHandling } from '@/lib/business/api-utils';
 import { adminCreditAdjustmentSchema } from '@/lib/business/validators';
 import { formatCurrency } from '@/lib/business/wallet-operations';
+import { dbRefusalMessage } from '@/lib/admin/actions/db-refusal';
+
+const CREDITS_FALLBACK = 'Could not adjust the credits. Please try again.';
+const NEGATIVE_BALANCE =
+  'This adjustment would make the balance negative. Refresh the page to see the current balance.';
 
 /**
  * POST /api/admin/businesses/[id]/credits
@@ -104,8 +109,12 @@ export const POST = withErrorHandling(
       });
 
       if (error) {
-        console.error('Credit adjustment error:', error);
-        return apiError(error.message || 'Failed to adjust credits', 500);
+        // The balance check above can lose a race with another adjustment; the
+        // database rule (business_accounts_wallet_balance_check) then refuses it.
+        const message = dbRefusalMessage('adjustCredits', error, CREDITS_FALLBACK, {
+          check: { business_accounts_wallet_balance_check: NEGATIVE_BALANCE },
+        });
+        return apiError(message, message === NEGATIVE_BALANCE ? 400 : 500);
       }
 
       return apiSuccess({

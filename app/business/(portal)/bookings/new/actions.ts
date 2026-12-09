@@ -248,7 +248,8 @@ export async function getActiveAddons(): Promise<{
 
     if (error) {
       console.error('Error fetching addons:', error);
-      return { addons: [], addonsByCategory: [], error: error.message };
+      // Never database text: the action result reaches the browser.
+      return { addons: [], addonsByCategory: [], error: 'Could not load the extras. Please try again.' };
     }
 
     const addons = (data || []) as AddonItem[];

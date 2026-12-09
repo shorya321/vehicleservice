@@ -2,6 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server'
 import { requireAdmin } from '@/lib/auth/actions'
+import { dbRefusalMessage } from '@/lib/admin/actions/db-refusal'
 import { revalidatePath } from 'next/cache'
 
 export interface ServiceCodeFilters {
@@ -143,7 +144,10 @@ export async function createServiceCode(input: {
     if (error.code === '23505') {
       return { success: false, error: `Code "${input.code}" already exists` }
     }
-    return { success: false, error: error.message }
+    return {
+      success: false,
+      error: dbRefusalMessage('createServiceCode', error, 'Could not create the service code. Please try again.'),
+    }
   }
 
   revalidatePath('/admin/service-codes')
@@ -170,7 +174,12 @@ export async function updateServiceCode(
     })
     .eq('code', code)
 
-  if (error) return { success: false, error: error.message }
+  if (error) {
+    return {
+      success: false,
+      error: dbRefusalMessage('updateServiceCode', error, 'Could not update the service code. Please try again.'),
+    }
+  }
 
   revalidatePath('/admin/service-codes')
   return { success: true }
@@ -188,7 +197,12 @@ export async function toggleServiceCodeStatus(
     .update({ is_active: isActive })
     .eq('code', code)
 
-  if (error) return { success: false, error: error.message }
+  if (error) {
+    return {
+      success: false,
+      error: dbRefusalMessage('toggleServiceCodeStatus', error, 'Could not change the service code status. Please try again.'),
+    }
+  }
 
   revalidatePath('/admin/service-codes')
   return { success: true }
@@ -200,10 +214,19 @@ export async function deleteServiceCode(
   await requireAdmin()
   const supabase: AnyClient = await createClient()
 
-  const { count } = await supabase
+  const { count, error: checkError } = await supabase
     .from('trip_number_counters')
     .select('*', { count: 'exact', head: true })
     .eq('service_code', code)
+
+  // A check that cannot run blocks the delete: never delete blind.
+  if (checkError) {
+    console.error('[admin] deleteServiceCode usage check failed:', checkError)
+    return {
+      success: false,
+      error: `Could not check whether code "${code}" is in use. Nothing was deleted. Please try again.`,
+    }
+  }
 
   if (count && count > 0) {
     return {
@@ -217,7 +240,15 @@ export async function deleteServiceCode(
     .delete()
     .eq('code', code)
 
-  if (error) return { success: false, error: error.message }
+  if (error) {
+    return {
+      success: false,
+      // A trip number made after the check above still blocks the delete (trip_number_counters_service_code_fkey).
+      error: dbRefusalMessage('deleteServiceCode', error, 'Could not delete the service code. Please try again.', {
+        foreignKey: `Cannot delete: code "${code}" is used by trip numbers. Deactivate it instead.`,
+      }),
+    }
+  }
 
   revalidatePath('/admin/service-codes')
   return { success: true }
@@ -235,7 +266,16 @@ export async function bulkToggleServiceCodeStatus(
     .update({ is_active: isActive })
     .in('code', codes)
 
-  if (error) return { success: false, error: error.message }
+  if (error) {
+    return {
+      success: false,
+      error: dbRefusalMessage(
+        'bulkToggleServiceCodeStatus',
+        error,
+        'Could not change the status of these service codes. Please try again.'
+      ),
+    }
+  }
 
   revalidatePath('/admin/service-codes')
   return { success: true, count: codes.length }

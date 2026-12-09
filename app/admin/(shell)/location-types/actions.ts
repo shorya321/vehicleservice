@@ -4,6 +4,17 @@ import { createClient } from '@/lib/supabase/server'
 import { requireAdmin } from '@/lib/auth/actions'
 import { revalidatePath } from 'next/cache'
 import { LocationTypeRecord, LocationTypeColorConfig } from '@/lib/types/location-type'
+import { dbRefusalMessage, type KnownRefusals } from '@/lib/admin/actions/db-refusal'
+
+const TAKEN_ABBREVIATION = 'A location type with this abbreviation already exists. Use a different letter.'
+
+/** Taken name or abbreviation (admin audit #4 batch 2). Edit never changes the name. */
+const TYPE_SAVE_REFUSALS: KnownRefusals = {
+  unique: {
+    location_types_name_key: 'A location type with this name already exists.',
+    location_types_abbreviation_key: TAKEN_ABBREVIATION,
+  },
+}
 
 type AnyClient = any
 
@@ -131,10 +142,10 @@ export async function createLocationType(input: {
   })
 
   if (error) {
-    if (error.code === '23505') {
-      return { success: false, error: 'A location type with that name or abbreviation already exists' }
+    return {
+      success: false,
+      error: dbRefusalMessage('createLocationType', error, 'Could not create the location type. Please try again.', TYPE_SAVE_REFUSALS),
     }
-    return { success: false, error: error.message }
   }
 
   revalidatePath('/admin/location-types')
@@ -169,10 +180,10 @@ export async function updateLocationType(
     .eq('id', id)
 
   if (error) {
-    if (error.code === '23505') {
-      return { success: false, error: 'A location type with that abbreviation already exists' }
+    return {
+      success: false,
+      error: dbRefusalMessage('updateLocationType', error, 'Could not update the location type. Please try again.', TYPE_SAVE_REFUSALS),
     }
-    return { success: false, error: error.message }
   }
 
   revalidatePath('/admin/location-types')
@@ -186,10 +197,19 @@ export async function deleteLocationType(
   await requireAdmin()
   const supabase: AnyClient = await createClient()
 
-  const { count } = await supabase
+  const { count, error: checkError } = await supabase
     .from('locations')
     .select('*', { count: 'exact', head: true })
     .eq('location_type_id', id)
+
+  // A check that cannot run blocks the delete: never delete blind.
+  if (checkError) {
+    console.error('[admin] deleteLocationType usage check failed:', checkError)
+    return {
+      success: false,
+      error: 'Could not check whether this location type is in use. Nothing was deleted. Please try again.',
+    }
+  }
 
   if (count && count > 0) {
     return {
@@ -203,7 +223,16 @@ export async function deleteLocationType(
     .delete()
     .eq('id', id)
 
-  if (error) return { success: false, error: error.message }
+  if (error) {
+    return {
+      success: false,
+      // Locations added after the check above still block the delete (locations_location_type_id_fkey).
+      error: dbRefusalMessage('deleteLocationType', error, 'Could not delete the location type. Please try again.', {
+        foreignKey:
+          'This location type is used by locations, so it cannot be deleted. Reassign them first or deactivate it instead.',
+      }),
+    }
+  }
 
   revalidatePath('/admin/location-types')
   revalidatePath('/admin/locations')
@@ -222,7 +251,12 @@ export async function toggleLocationTypeStatus(
     .update({ is_active: isActive })
     .eq('id', id)
 
-  if (error) return { success: false, error: error.message }
+  if (error) {
+    return {
+      success: false,
+      error: dbRefusalMessage('toggleLocationTypeStatus', error, 'Could not change the location type status. Please try again.'),
+    }
+  }
 
   revalidatePath('/admin/location-types')
   revalidatePath('/admin/locations')
@@ -241,7 +275,16 @@ export async function bulkToggleLocationTypeStatus(
     .update({ is_active: isActive })
     .in('id', ids)
 
-  if (error) return { success: false, error: error.message }
+  if (error) {
+    return {
+      success: false,
+      error: dbRefusalMessage(
+        'bulkToggleLocationTypeStatus',
+        error,
+        'Could not change the status of these location types. Please try again.'
+      ),
+    }
+  }
 
   revalidatePath('/admin/location-types')
   revalidatePath('/admin/locations')

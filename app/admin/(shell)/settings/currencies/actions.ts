@@ -9,6 +9,7 @@
 import { revalidatePath, updateTag } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { dbRefusalMessage } from '@/lib/admin/actions/db-refusal'
 
 /**
  * Toggle currency enabled status
@@ -67,8 +68,10 @@ export async function toggleCurrencyEnabled(
       .eq('currency_code', currencyCode)
 
     if (error) {
-      console.error('[Currency] Error toggling currency:', error)
-      return { success: false, error: error.message }
+      return {
+        success: false,
+        error: dbRefusalMessage('toggleCurrencyEnabled', error, `Could not update ${currencyCode}. Please try again.`),
+      }
     }
 
     // Revalidate cache
@@ -129,8 +132,10 @@ export async function toggleCurrencyFeatured(
       .eq('currency_code', currencyCode)
 
     if (error) {
-      console.error('[Currency] Error toggling featured:', error)
-      return { success: false, error: error.message }
+      return {
+        success: false,
+        error: dbRefusalMessage('toggleCurrencyFeatured', error, `Could not update ${currencyCode}. Please try again.`),
+      }
     }
 
     updateTag('currencies')
@@ -188,8 +193,14 @@ export async function setDefaultCurrency(
       .eq('currency_code', currencyCode)
 
     if (error) {
-      console.error('[Currency] Error setting default currency:', error)
-      return { success: false, error: error.message }
+      return {
+        success: false,
+        error: dbRefusalMessage(
+          'setDefaultCurrency',
+          error,
+          `Could not make ${currencyCode} the default currency. Please try again.`
+        ),
+      }
     }
 
     // Revalidate cache
@@ -313,8 +324,10 @@ export async function updateCurrencyOrder(
       .eq('currency_code', currencyCode)
 
     if (error) {
-      console.error('[Currency] Error updating order:', error)
-      return { success: false, error: error.message }
+      return {
+        success: false,
+        error: dbRefusalMessage('updateCurrencyOrder', error, 'Could not change the order. Please try again.'),
+      }
     }
 
     updateTag('currencies')

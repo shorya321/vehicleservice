@@ -322,7 +322,8 @@ export async function getQuotationAddonOptions(): Promise<{
 
   if (error) {
     console.error('Error fetching quotation addons:', error);
-    return { addons: [], error: error.message };
+    // Never database text: the action result reaches the browser.
+    return { addons: [], error: 'Could not load the extras. Please try again.' };
   }
 
   return {

@@ -3,6 +3,12 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { requireAdminAction } from '@/lib/auth/admin-action'
+import { dbRefusalMessage, type KnownRefusals } from '@/lib/admin/actions/db-refusal'
+
+/** The zone was deleted while the page was open (locations_zone_id_fkey). */
+const ZONE_GONE: KnownRefusals = {
+  foreignKey: 'This zone no longer exists. Refresh the page and try again.',
+}
 
 const PAGE_SIZE = 10
 
@@ -125,8 +131,7 @@ export async function assignLocationToZone(locationId: string, zoneId: string | 
     .eq('id', locationId)
 
   if (error) {
-    console.error('Error assigning location to zone:', error)
-    return { error: error.message }
+    return { error: dbRefusalMessage('assignLocationToZone', error, 'Could not update the location. Please try again.', ZONE_GONE) }
   }
 
   revalidatePath('/admin/zones')
@@ -148,8 +153,9 @@ export async function bulkAssignLocationsToZone(locationIds: string[], zoneId: s
     .in('id', locationIds)
 
   if (error) {
-    console.error('Error bulk assigning locations to zone:', error)
-    return { error: error.message }
+    return {
+      error: dbRefusalMessage('bulkAssignLocationsToZone', error, 'Could not update these locations. Please try again.', ZONE_GONE),
+    }
   }
 
   revalidatePath('/admin/zones')

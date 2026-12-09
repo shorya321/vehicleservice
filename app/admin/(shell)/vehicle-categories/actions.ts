@@ -11,9 +11,16 @@ import {
   CATEGORY_IN_USE_FALLBACK,
   categoriesInUseMessage,
   countVehiclesByCategory,
-  isForeignKeyViolation,
   parseCategoryIds,
 } from "./category-delete-guard"
+import { dbRefusalMessage, type KnownRefusals } from "@/lib/admin/actions/db-refusal"
+
+/** The slug is built from the name when left blank, so a clash can come from either. */
+const CATEGORY_SAVE_REFUSALS: KnownRefusals = {
+  unique: {
+    vehicle_categories_new_slug_key: 'A category with this slug already exists. Use a different name or slug.',
+  },
+}
 
 export interface CategoryFilters {
   search?: string
@@ -136,8 +143,11 @@ export async function createCategory(formData: CategoryFormData) {
     .single()
 
   if (error) {
-    console.error('Error creating category:', error)
-    return { error: error.message }
+    // Nothing points at the photo just uploaded, so drop it rather than leave it behind.
+    if (imageUrl) await deleteAdminImageByUrl(imageUrl, 'vehicles')
+    return {
+      error: dbRefusalMessage('createCategory', error, 'Could not create the category. Please try again.', CATEGORY_SAVE_REFUSALS),
+    }
   }
 
   revalidatePath('/admin/vehicle-categories')
@@ -199,8 +209,11 @@ export async function updateCategory(id: string, formData: CategoryFormData) {
     .single()
 
   if (error) {
-    console.error('Error updating category:', error)
-    return { error: error.message }
+    // Only a photo uploaded by this save; a kept photo is still the row's.
+    if (formData.imageBase64 && imageUrl) await deleteAdminImageByUrl(imageUrl, 'vehicles')
+    return {
+      error: dbRefusalMessage('updateCategory', error, 'Could not update the category. Please try again.', CATEGORY_SAVE_REFUSALS),
+    }
   }
 
   // Only after the row commits, and only if nothing else still points at it.
@@ -266,8 +279,11 @@ export async function deleteCategory(id: string) {
     .eq('id', id)
 
   if (error) {
-    console.error('Error deleting category:', error)
-    return { error: isForeignKeyViolation(error) ? CATEGORY_IN_USE_FALLBACK : error.message }
+    return {
+      error: dbRefusalMessage('deleteCategory', error, 'Could not delete the category. Please try again.', {
+        foreignKey: CATEGORY_IN_USE_FALLBACK,
+      }),
+    }
   }
 
   await removeUnusedCategoryImages(imageUrls)
@@ -336,8 +352,11 @@ export async function bulkDeleteCategories(ids: string[]) {
     .in('id', parsed.ids)
 
   if (error) {
-    console.error('Error bulk deleting categories:', error)
-    return { error: isForeignKeyViolation(error) ? CATEGORY_IN_USE_FALLBACK : error.message }
+    return {
+      error: dbRefusalMessage('bulkDeleteCategories', error, 'Could not delete these categories. Please try again.', {
+        foreignKey: CATEGORY_IN_USE_FALLBACK,
+      }),
+    }
   }
 
   await removeUnusedCategoryImages(imageUrls)

@@ -14,6 +14,7 @@ import {
   rejectBusinessAccount,
 } from '@/lib/business/admin/account-status';
 import { requireAdminAction } from '@/lib/auth/admin-action';
+import { dbRefusalMessage } from '@/lib/admin/actions/db-refusal';
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -91,7 +92,10 @@ export async function quickSuspendBusinessAction(businessId: string) {
       .eq('status', 'active'); // Only suspend if active
 
     if (error) {
-      return { success: false, error: error.message };
+      return {
+        success: false,
+        error: dbRefusalMessage('quickSuspendBusiness', error, 'Could not suspend the business. Please try again.'),
+      };
     }
 
     revalidatePath('/admin/businesses');
@@ -113,7 +117,10 @@ export async function quickReactivateBusinessAction(businessId: string) {
       .eq('status', 'suspended'); // Only reactivate if suspended
 
     if (error) {
-      return { success: false, error: error.message };
+      return {
+        success: false,
+        error: dbRefusalMessage('quickReactivateBusiness', error, 'Could not reactivate the business. Please try again.'),
+      };
     }
 
     revalidatePath('/admin/businesses');
@@ -172,7 +179,10 @@ export async function bulkSuspendBusinessesAction(businessIds: string[]) {
       .eq('status', 'active');
 
     if (error) {
-      return { success: false, error: error.message };
+      return {
+        success: false,
+        error: dbRefusalMessage('bulkSuspendBusinesses', error, 'Could not suspend these businesses. Please try again.'),
+      };
     }
 
     revalidatePath('/admin/businesses');
@@ -194,7 +204,10 @@ export async function bulkReactivateBusinessesAction(businessIds: string[]) {
       .eq('status', 'suspended');
 
     if (error) {
-      return { success: false, error: error.message };
+      return {
+        success: false,
+        error: dbRefusalMessage('bulkReactivateBusinesses', error, 'Could not reactivate these businesses. Please try again.'),
+      };
     }
 
     revalidatePath('/admin/businesses');
@@ -287,14 +300,12 @@ async function deleteBusiness(businessId: string) {
       .eq('id', businessId);
 
     if (deleteError) {
-      console.error('Failed to delete business account:', deleteError);
-      if (deleteError.code === '23503') {
-        return {
-          success: false,
-          error: 'This business still has records linked from elsewhere and cannot be deleted yet.',
-        };
-      }
-      return { success: false, error: deleteError.message };
+      return {
+        success: false,
+        error: dbRefusalMessage('deleteBusiness', deleteError, 'Could not delete the business account. Please try again.', {
+          foreignKey: 'This business still has records linked from elsewhere and cannot be deleted yet.',
+        }),
+      };
     }
 
     for (const authUserId of authUserIds) {

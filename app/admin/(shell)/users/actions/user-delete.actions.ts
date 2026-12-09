@@ -195,7 +195,8 @@ export async function cleanupBusinessData(
         error: 'This business has records created from a quotation. Remove them from their quotation before deleting.',
       }
     }
-    return { error: `Failed to delete business account: ${error.message}` }
+    // The detail is in the log above; database text never reaches the admin.
+    return { error: "Could not delete this user's business account. Please try again." }
   }
 
   return {}
@@ -226,7 +227,7 @@ export async function deleteCustomerBookings(
 
   if (error) {
     console.error('Failed to delete customer bookings:', { userId, error })
-    return { error: `Failed to delete this user's bookings: ${error.message}` }
+    return { error: "Could not delete this user's bookings. Please try again." }
   }
 
   return {}

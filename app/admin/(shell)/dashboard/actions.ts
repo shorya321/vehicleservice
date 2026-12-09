@@ -665,9 +665,11 @@ export async function getRevenueTrendWithMeta(
     }
   } catch (error: unknown) {
     // Previously a failed query only logged and then rendered as zeros, which
-    // is indistinguishable from "no revenue". Surface it instead.
-    const message = error instanceof Error ? error.message : 'Failed to load revenue trend'
-    console.error('[Revenue Trend] Error fetching bookings:', message)
+    // is indistinguishable from "no revenue". Surface it instead. The chart prints
+    // this after "Could not load revenue data.", so it never carries database
+    // text (admin audit #4 batch 2); the detail stays in the server log.
+    console.error('[Revenue Trend] Error fetching bookings:', error)
+    const message = 'Refresh the page to try again.'
 
     return {
       points: emptyPoints,

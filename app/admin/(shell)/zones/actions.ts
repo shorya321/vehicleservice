@@ -9,12 +9,25 @@ import {
   ZONE_CHECK_FAILED,
   ZONE_IN_USE_FALLBACK,
   findZonesInUse,
-  isForeignKeyViolation,
   parseZoneIds,
   zoneUses,
   zonesInUseMessage,
   type ZoneUse,
 } from './zone-delete-guard'
+import { dbRefusalMessage, type KnownRefusals } from '@/lib/admin/actions/db-refusal'
+
+/** A taken name or slug on create or edit (admin audit #4 batch 2). */
+const ZONE_SAVE_REFUSALS: KnownRefusals = {
+  unique: {
+    zones_name_key: 'A zone with this name already exists. Use a different name.',
+    zones_slug_key: 'A zone with this slug already exists. Use a different slug.',
+  },
+}
+
+const PRICE_SAVE_FALLBACK = 'Could not save this price. Please try again.'
+const PRICE_REFUSALS: KnownRefusals = {
+  check: { zone_pricing_base_price_check: 'The price cannot be negative.' },
+}
 
 export interface Zone {
   id: string
@@ -236,8 +249,7 @@ export async function createZone(formData: FormData) {
     })
 
   if (error) {
-    console.error('Error creating zone:', error)
-    return { error: error.message }
+    return { error: dbRefusalMessage('createZone', error, 'Could not create the zone. Please try again.', ZONE_SAVE_REFUSALS) }
   }
 
   revalidatePath('/admin/zones')
@@ -269,8 +281,7 @@ export async function updateZone(id: string, formData: FormData) {
     .eq('id', id)
 
   if (error) {
-    console.error('Error updating zone:', error)
-    return { error: error.message }
+    return { error: dbRefusalMessage('updateZone', error, 'Could not update the zone. Please try again.', ZONE_SAVE_REFUSALS) }
   }
 
   revalidatePath('/admin/zones')
@@ -310,8 +321,11 @@ export async function deleteZone(id: string) {
     .eq('id', id)
 
   if (error) {
-    console.error('Error deleting zone:', error)
-    return { error: isForeignKeyViolation(error) ? ZONE_IN_USE_FALLBACK : error.message }
+    return {
+      error: dbRefusalMessage('deleteZone', error, 'Could not delete the zone. Please try again.', {
+        foreignKey: ZONE_IN_USE_FALLBACK,
+      }),
+    }
   }
 
   revalidatePath('/admin/zones')
@@ -366,8 +380,7 @@ export async function updateZonePricing(
       .in('id', [fromZoneId, toZoneId])
 
     if (zonesError) {
-      console.error('Error verifying zones:', zonesError)
-      return { error: `Failed to verify zones: ${zonesError.message}` }
+      return { error: dbRefusalMessage('updateZonePricing (verify zones)', zonesError, PRICE_SAVE_FALLBACK) }
     }
 
     // Handle same-zone pricing (e.g., Zone F → Zone F)
@@ -387,8 +400,7 @@ export async function updateZonePricing(
       .maybeSingle()
 
     if (checkError && checkError.code !== 'PGRST116') {
-      console.error('Error checking existing pricing:', checkError)
-      return { error: `Failed to check existing pricing: ${checkError.message}` }
+      return { error: dbRefusalMessage('updateZonePricing (find price)', checkError, PRICE_SAVE_FALLBACK) }
     }
 
     if (existing) {
@@ -402,8 +414,7 @@ export async function updateZonePricing(
         .eq('id', existing.id)
 
       if (error) {
-        console.error('Error updating zone pricing:', error)
-        return { error: `Failed to update pricing: ${error.message}` }
+        return { error: dbRefusalMessage('updateZonePricing (update)', error, PRICE_SAVE_FALLBACK, PRICE_REFUSALS) }
       }
     } else {
       // Create new - only if price is greater than 0
@@ -431,7 +442,7 @@ export async function updateZonePricing(
         if (error.code === '23503') {
           return { error: 'Invalid zone reference' }
         }
-        return { error: `Failed to create pricing: ${error.message}` }
+        return { error: dbRefusalMessage('updateZonePricing (create)', error, PRICE_SAVE_FALLBACK, PRICE_REFUSALS) }
       }
     }
 
@@ -458,8 +469,7 @@ export async function toggleZoneStatus(id: string, is_active: boolean) {
     .eq('id', id)
 
   if (error) {
-    console.error('Error toggling zone status:', error)
-    return { error: error.message }
+    return { error: dbRefusalMessage('toggleZoneStatus', error, 'Could not change the zone status. Please try again.') }
   }
 
   revalidatePath('/admin/zones')
@@ -492,8 +502,11 @@ export async function bulkDeleteZones(ids: string[]) {
     .in('id', parsed.ids)
 
   if (error) {
-    console.error('Error bulk deleting zones:', error)
-    return { error: isForeignKeyViolation(error) ? ZONE_IN_USE_FALLBACK : error.message }
+    return {
+      error: dbRefusalMessage('bulkDeleteZones', error, 'Could not delete these zones. Please try again.', {
+        foreignKey: ZONE_IN_USE_FALLBACK,
+      }),
+    }
   }
 
   revalidatePath('/admin/zones')
@@ -512,7 +525,9 @@ export async function bulkToggleZoneStatus(ids: string[], is_active: boolean) {
     .in('id', ids)
 
   if (error) {
-    return { error: error.message }
+    return {
+      error: dbRefusalMessage('bulkToggleZoneStatus', error, 'Could not change the status of these zones. Please try again.'),
+    }
   }
 
   revalidatePath('/admin/zones')

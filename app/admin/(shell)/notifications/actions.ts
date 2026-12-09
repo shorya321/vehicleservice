@@ -5,6 +5,9 @@ import { NotificationService } from '@/lib/notifications/notification-service';
 import { NotificationCategory, NotificationPurgePreview } from '@/lib/notifications/types';
 import { createClient } from '@/lib/supabase/server';
 
+/** Postgres raise_exception: a message the function wrote itself. */
+const RAISED_BY_FUNCTION = 'P0001';
+
 /**
  * Get notifications for the current user
  */
@@ -209,8 +212,12 @@ export async function purgeNotificationsAction(before: string | null, allUsers: 
     });
 
     if (error) {
-      console.error('Error in purgeNotificationsAction:', error.message);
-      return { error: error.message };
+      console.error('Error in purgeNotificationsAction:', error);
+      // purge_notifications RAISEs (P0001) only sentences written for people: not
+      // authorized, cutoff in the future. Anything else is database text.
+      return {
+        error: error.code === RAISED_BY_FUNCTION ? error.message : 'Could not clear the notifications. Please try again.',
+      };
     }
 
     revalidatePath('/admin/notifications');

@@ -6,6 +6,12 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import type { SiteSettingsConfig } from '@/lib/site-settings/types'
 import type { Json } from '@/lib/supabase/types'
 import { siteSettingsSchema } from '@/lib/site-settings/schema'
+import { dbRefusalMessage } from '@/lib/admin/actions/db-refusal'
+
+const SAVE_FAILED = 'Could not save the settings. Please try again.'
+
+/** Postgres no_data_found from .single(): there is no settings row yet. */
+const ROW_NOT_FOUND = 'PGRST116'
 
 async function requireAdmin(): Promise<{ userId: string } | { error: string }> {
   const supabase = await createClient()
@@ -44,12 +50,17 @@ export async function updateSiteSettings(
     const validatedConfig = parsed.data
     const adminClient = createAdminClient()
 
-    // Get existing row ID
-    const { data: existing } = await adminClient
+    // Get existing row ID. Only "no row yet" may fall through to the insert: a failed
+    // read (timeout, network) would otherwise add a second settings row.
+    const { data: existing, error: readError } = await adminClient
       .from('site_settings')
       .select('id')
       .limit(1)
       .single()
+
+    if (readError && readError.code !== ROW_NOT_FOUND) {
+      return { success: false, error: dbRefusalMessage('updateSiteSettings (read)', readError, SAVE_FAILED) }
+    }
 
     if (existing) {
       const { error } = await adminClient
@@ -62,8 +73,7 @@ export async function updateSiteSettings(
         .eq('id', existing.id)
 
       if (error) {
-        console.error('[SiteSettings] Error updating:', error)
-        return { success: false, error: error.message }
+        return { success: false, error: dbRefusalMessage('updateSiteSettings (update)', error, SAVE_FAILED) }
       }
     } else {
       const { error } = await adminClient
@@ -74,8 +84,7 @@ export async function updateSiteSettings(
         })
 
       if (error) {
-        console.error('[SiteSettings] Error inserting:', error)
-        return { success: false, error: error.message }
+        return { success: false, error: dbRefusalMessage('updateSiteSettings (insert)', error, SAVE_FAILED) }
       }
     }
 
@@ -152,8 +161,18 @@ export async function uploadSiteLogo(
       })
 
     if (uploadError) {
-      console.error('[SiteSettings] Upload error:', uploadError)
-      return { url: null, error: uploadError.message }
+      const message = dbRefusalMessage('uploadSiteLogo', uploadError, 'Could not upload the logo. Please try again.')
+      // The user-uploads bucket refuses image/x-icon, which the favicon picker offers;
+      // retrying can never help, so say what will work instead.
+      if (/mime type .+ is not supported/i.test(uploadError.message)) {
+        return {
+          url: null,
+          error: isFavicon
+            ? 'ICO files cannot be uploaded. Use a PNG or SVG favicon.'
+            : 'This file type cannot be uploaded. Use JPEG, PNG, WebP or SVG.',
+        }
+      }
+      return { url: null, error: message }
     }
 
     const { data: urlData } = adminClient.storage
@@ -192,8 +211,7 @@ export async function removeSiteLogo(
       .remove([filePath])
 
     if (error) {
-      console.error('[SiteSettings] Delete error:', error)
-      return { success: false, error: error.message }
+      return { success: false, error: dbRefusalMessage('removeSiteLogo', error, 'Could not remove the logo. Please try again.') }
     }
 
     return { success: true }

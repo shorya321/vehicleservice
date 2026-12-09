@@ -13,19 +13,26 @@ import {
 import { resolveLuggageCapacity } from "@/lib/vehicles/capacity"
 import { loadValidatedVehicleType } from "@/lib/vehicles/type-validation"
 import { deleteUnusedVehicles, vehicleMoveBlockMessage } from "./vehicle-delete-guard"
+import { dbRefusalMessage } from "@/lib/admin/actions/db-refusal"
 
-/** Postgres unique_violation. */
-const UNIQUE_VIOLATION = '23505'
+/** Postgres no_data_found from .single(): the row is gone. */
+const ROW_NOT_FOUND = 'PGRST116'
 
-function toUserFacingError(
-  error: { code?: string; message: string },
-  registrationNumber: string
-): string {
-  if (error.code === UNIQUE_VIOLATION && error.message.includes('registration_number')) {
-    return `A vehicle with registration number ${registrationNumber} is already registered.`
-  }
-
-  return error.message
+/**
+ * A refused vehicle save, in words the admin can act on (admin audit #4 batch 2). The
+ * form checks year and seats first; the database rules are the backstop.
+ */
+function vehicleSaveMessage(label: string, error: unknown, registrationNumber: string, fallback: string): string {
+  return dbRefusalMessage(label, error, fallback, {
+    unique: {
+      vehicles_registration_number_key: `A vehicle with registration number ${registrationNumber} is already registered.`,
+    },
+    check: {
+      vehicles_year_check: 'The year must be between 1900 and next year.',
+      vehicles_seats_check: 'Seats must be between 1 and 20.',
+    },
+    foreignKey: 'The selected vendor, category or vehicle type no longer exists. Refresh the page and try again.',
+  })
 }
 
 async function requireAdmin(
@@ -251,8 +258,9 @@ export async function createAdminVehicle(formData: AdminVehicleFormData) {
     .single()
 
   if (error) {
-    console.error('Error creating vehicle:', error)
-    return { error: toUserFacingError(error, vehicle.registration_number) }
+    return {
+      error: vehicleSaveMessage('createAdminVehicle', error, vehicle.registration_number, 'Could not create the vehicle. Please try again.'),
+    }
   }
 
   revalidatePath('/admin/vehicles')
@@ -289,8 +297,13 @@ export async function updateAdminVehicle(id: string, formData: AdminVehicleFormD
     .single()
 
   if (fetchError) {
-    console.error('Error loading vehicle:', fetchError)
-    return { error: fetchError.message }
+    console.error('[admin] updateAdminVehicle load failed:', fetchError)
+    return {
+      error:
+        fetchError.code === ROW_NOT_FOUND
+          ? 'This vehicle no longer exists. Refresh the page.'
+          : 'Could not update the vehicle. Please try again.',
+    }
   }
 
   // The image it already has, none, or a fresh upload in the selected vendor's folder.
@@ -331,8 +344,9 @@ export async function updateAdminVehicle(id: string, formData: AdminVehicleFormD
     .single()
 
   if (error) {
-    console.error('Error updating vehicle:', error)
-    return { error: toUserFacingError(error, vehicle.registration_number) }
+    return {
+      error: vehicleSaveMessage('updateAdminVehicle', error, vehicle.registration_number, 'Could not update the vehicle. Please try again.'),
+    }
   }
 
   const previousImage = existing?.primary_image_url
@@ -410,8 +424,7 @@ export async function toggleAdminVehicleAvailability(id: string, isAvailable: bo
     .eq('id', id)
 
   if (error) {
-    console.error('Error updating vehicle availability:', error)
-    return { error: error.message }
+    return { error: dbRefusalMessage('toggleAdminVehicleAvailability', error, 'Could not change the availability. Please try again.') }
   }
 
   revalidatePath('/admin/vehicles')
@@ -480,8 +493,13 @@ export async function bulkToggleAdminAvailability(ids: string[], isAvailable: bo
     .in('id', ids)
 
   if (error) {
-    console.error('Error bulk updating availability:', error)
-    return { error: error.message }
+    return {
+      error: dbRefusalMessage(
+        'bulkToggleAdminAvailability',
+        error,
+        'Could not change the availability of these vehicles. Please try again.'
+      ),
+    }
   }
 
   revalidatePath('/admin/vehicles')

@@ -60,6 +60,14 @@ export function makeFakeClient(respond: Respond, calls: FakeQuery[], userId = 'u
           query.filters.push([`not.${operator}`, col, val])
           return builder
         },
+        or(expression: string) {
+          query.filters.push(['or', '', expression])
+          return builder
+        },
+        limit(count: number) {
+          query.filters.push(['limit', '', count])
+          return builder
+        },
         single: finish,
         maybeSingle: finish,
         then: (ok: (r: unknown) => unknown, fail?: (e: unknown) => unknown) => finish().then(ok, fail),
