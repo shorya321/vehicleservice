@@ -5,8 +5,9 @@ import { requireAdmin } from '@/lib/auth/actions'
 import { revalidatePath } from 'next/cache'
 import { LocationTypeRecord, LocationTypeColorConfig } from '@/lib/types/location-type'
 import { dbRefusalMessage, type KnownRefusals } from '@/lib/admin/actions/db-refusal'
+import { ABBREVIATION_MESSAGE, normaliseAbbreviation } from './abbreviation'
 
-const TAKEN_ABBREVIATION = 'A location type with this abbreviation already exists. Use a different letter.'
+const TAKEN_ABBREVIATION = 'A location type with this abbreviation already exists. Use a different abbreviation.'
 
 /** Taken name or abbreviation (admin audit #4 batch 2). Edit never changes the name. */
 const TYPE_SAVE_REFUSALS: KnownRefusals = {
@@ -129,6 +130,11 @@ export async function createLocationType(input: {
   is_active: boolean
 }): Promise<{ success: boolean; error?: string }> {
   await requireAdmin()
+
+  // The form checks this too; the server must not trust that it ran.
+  const abbreviation = normaliseAbbreviation(input.abbreviation)
+  if (!abbreviation) return { success: false, error: ABBREVIATION_MESSAGE }
+
   const supabase: AnyClient = await createClient()
 
   const { error } = await supabase.from('location_types').insert({
@@ -136,7 +142,7 @@ export async function createLocationType(input: {
     label: input.label,
     icon_name: input.icon_name,
     color_config: input.color_config,
-    abbreviation: input.abbreviation.toUpperCase(),
+    abbreviation,
     sort_order: input.sort_order,
     is_active: input.is_active,
   })
@@ -165,6 +171,10 @@ export async function updateLocationType(
   }
 ): Promise<{ success: boolean; error?: string }> {
   await requireAdmin()
+
+  const abbreviation = normaliseAbbreviation(input.abbreviation)
+  if (!abbreviation) return { success: false, error: ABBREVIATION_MESSAGE }
+
   const supabase: AnyClient = await createClient()
 
   const { error } = await supabase
@@ -173,7 +183,7 @@ export async function updateLocationType(
       label: input.label,
       icon_name: input.icon_name,
       color_config: input.color_config,
-      abbreviation: input.abbreviation.toUpperCase(),
+      abbreviation,
       sort_order: input.sort_order,
       is_active: input.is_active,
     })

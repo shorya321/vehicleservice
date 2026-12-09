@@ -30,13 +30,14 @@ import { LocationTypeRecord } from '@/lib/types/location-type'
 import { LOCATION_TYPE_ICON_OPTIONS, COLOR_THEME_PRESETS } from '@/lib/constants/location-type-presets'
 import { getLocationTypeIcon } from '@/lib/utils/location-type-utils'
 import { createLocationType, updateLocationType } from '../actions'
+import { abbreviationSchema } from '../abbreviation'
 
 const formSchema = z.object({
   label: z.string().min(1, 'Label is required'),
   name: z.string().min(1, 'Slug is required').regex(/^[a-z0-9-]+$/, 'Slug must be lowercase letters, numbers, and hyphens only'),
   icon_name: z.string().min(1, 'Icon is required'),
   color_theme: z.string().min(1, 'Color theme is required'),
-  abbreviation: z.string().length(1, 'Abbreviation must be exactly 1 character').regex(/^[A-Z]$/, 'Must be an uppercase letter'),
+  abbreviation: abbreviationSchema,
   sort_order: z.number().int().min(0),
   is_active: z.boolean(),
 })
@@ -234,12 +235,12 @@ export function LocationTypeForm({ initialData }: LocationTypeFormProps) {
                           <Input
                             {...field}
                             placeholder="A"
-                            maxLength={1}
+                            maxLength={2}
                             className="font-mono uppercase w-20"
                             onChange={(e) => field.onChange(e.target.value.toUpperCase())}
                           />
                         </FormControl>
-                        <FormDescription>Single letter for service codes (e.g., A for Airport)</FormDescription>
+                        <FormDescription>One or two letters for trip service codes (e.g., A for Airport)</FormDescription>
                         <FormMessage />
                       </FormItem>
                     )}

@@ -81,7 +81,7 @@ describe('location types', () => {
       success: false,
       error: 'A location type with this name already exists.',
     })
-    const abbreviation = 'A location type with this abbreviation already exists. Use a different letter.'
+    const abbreviation = 'A location type with this abbreviation already exists. Use a different abbreviation.'
     errors = { 'location_types.insert': unique('location_types_abbreviation_key') }
     await expect(createLocationType(typeInput)).resolves.toEqual({ success: false, error: abbreviation })
     errors = { 'location_types.update': unique('location_types_abbreviation_key') }
