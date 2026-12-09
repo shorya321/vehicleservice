@@ -47,6 +47,7 @@ import {
   quickReactivateBusinessAction,
 } from '../actions';
 import { DeleteBusinessDialog } from './delete-business-dialog';
+import { actionDone } from './action-words';
 
 interface BusinessAccount {
   id: string;
@@ -121,6 +122,7 @@ export function BusinessAccountsTable({ accounts, selectedIds, onSelectionChange
     if (!pendingAction) return;
 
     const { action, businessId, businessName } = pendingAction;
+    if (!action) return;
     setActionLoading(businessId);
 
     try {
@@ -150,11 +152,11 @@ export function BusinessAccountsTable({ accounts, selectedIds, onSelectionChange
 
         if (emailFailed) {
           toast.warning('Status changed, email not sent', {
-            description: `${businessName} has been ${action}d, but the notification email could not be delivered.`,
+            description: `${businessName} has been ${actionDone(action)}, but the notification email could not be delivered.`,
           });
         } else {
           toast.success('Success', {
-            description: `${businessName} has been ${action}d`,
+            description: `${businessName} has been ${actionDone(action)}`,
           });
         }
       } else {

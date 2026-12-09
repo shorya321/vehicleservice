@@ -85,16 +85,25 @@ export async function quickSuspendBusinessAction(businessId: string) {
   if (denied) return { success: false, error: denied };
 
   try {
-    const { error } = await supabaseAdmin
+    const { data: changed, error } = await supabaseAdmin
       .from('business_accounts')
       .update({ status: 'suspended', updated_at: new Date().toISOString() })
       .eq('id', businessId)
-      .eq('status', 'active'); // Only suspend if active
+      .eq('status', 'active') // Only suspend if active
+      .select('id');
 
     if (error) {
       return {
         success: false,
         error: dbRefusalMessage('quickSuspendBusiness', error, 'Could not suspend the business. Please try again.'),
+      };
+    }
+
+    // No row changed: another admin moved it first. Saying "suspended" would be false.
+    if (!changed?.length) {
+      return {
+        success: false,
+        error: 'This business is no longer active, so it was not suspended. Refresh the page to see its current status.',
       };
     }
 
@@ -110,16 +119,24 @@ export async function quickReactivateBusinessAction(businessId: string) {
   if (denied) return { success: false, error: denied };
 
   try {
-    const { error } = await supabaseAdmin
+    const { data: changed, error } = await supabaseAdmin
       .from('business_accounts')
       .update({ status: 'active', updated_at: new Date().toISOString() })
       .eq('id', businessId)
-      .eq('status', 'suspended'); // Only reactivate if suspended
+      .eq('status', 'suspended') // Only reactivate if suspended
+      .select('id');
 
     if (error) {
       return {
         success: false,
         error: dbRefusalMessage('quickReactivateBusiness', error, 'Could not reactivate the business. Please try again.'),
+      };
+    }
+
+    if (!changed?.length) {
+      return {
+        success: false,
+        error: 'This business is no longer suspended, so it was not reactivated. Refresh the page to see its current status.',
       };
     }
 
@@ -172,11 +189,12 @@ export async function bulkSuspendBusinessesAction(businessIds: string[]) {
   if (denied) return { success: false, error: denied };
 
   try {
-    const { error } = await supabaseAdmin
+    const { data: changed, error } = await supabaseAdmin
       .from('business_accounts')
       .update({ status: 'suspended', updated_at: new Date().toISOString() })
       .in('id', businessIds)
-      .eq('status', 'active');
+      .eq('status', 'active')
+      .select('id');
 
     if (error) {
       return {
@@ -186,7 +204,16 @@ export async function bulkSuspendBusinessesAction(businessIds: string[]) {
     }
 
     revalidatePath('/admin/businesses');
-    return { success: true, count: businessIds.length };
+
+    // Count what changed, not what was selected: some may have been moved meanwhile.
+    const count = changed?.length ?? 0;
+    if (count === 0) {
+      return {
+        success: false,
+        error: 'None of these businesses is still active, so none was suspended. Refresh the page to see their current status.',
+      };
+    }
+    return { success: true, count };
   } catch (error) {
     return { success: false, error: 'Failed to bulk suspend businesses' };
   }
@@ -197,11 +224,12 @@ export async function bulkReactivateBusinessesAction(businessIds: string[]) {
   if (denied) return { success: false, error: denied };
 
   try {
-    const { error } = await supabaseAdmin
+    const { data: changed, error } = await supabaseAdmin
       .from('business_accounts')
       .update({ status: 'active', updated_at: new Date().toISOString() })
       .in('id', businessIds)
-      .eq('status', 'suspended');
+      .eq('status', 'suspended')
+      .select('id');
 
     if (error) {
       return {
@@ -211,7 +239,15 @@ export async function bulkReactivateBusinessesAction(businessIds: string[]) {
     }
 
     revalidatePath('/admin/businesses');
-    return { success: true, count: businessIds.length };
+
+    const count = changed?.length ?? 0;
+    if (count === 0) {
+      return {
+        success: false,
+        error: 'None of these businesses is still suspended, so none was reactivated. Refresh the page to see their current status.',
+      };
+    }
+    return { success: true, count };
   } catch (error) {
     return { success: false, error: 'Failed to bulk reactivate businesses' };
   }

@@ -33,6 +33,7 @@ import {
   bulkReactivateBusinessesAction,
   bulkDeleteBusinessesAction,
 } from '../actions';
+import { actionDone } from './action-words';
 
 interface BulkActionsBarProps {
   selectedIds: string[];
@@ -82,7 +83,7 @@ export function BulkActionsBar({ selectedIds, onClearSelection, onExportCsv }: B
           });
         } else {
           toast.success('Success', {
-            description: `${count} business${count > 1 ? 'es' : ''} ${action}d successfully`,
+            description: `${count} business${count > 1 ? 'es' : ''} ${actionDone(action)} successfully`,
           });
         }
         onClearSelection();

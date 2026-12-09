@@ -18,6 +18,8 @@ function respond(q: FakeQuery): { data: unknown; error: unknown } {
   if (q.table === 'profiles') return { data: { role: 'admin' }, error: null }
   const error = errors[`${q.table}.${q.op}`]
   if (error) return { data: null, error }
+  // Status updates return the rows they changed; an empty list now means nothing changed.
+  if (q.table === 'business_accounts' && q.op === 'update') return { data: [{ id: BIZ }], error: null }
   if (q.table === 'business_accounts' && q.op === 'select') {
     return { data: { id: BIZ, business_name: 'AUDIT', wallet_balance: 500 }, error: null }
   }
