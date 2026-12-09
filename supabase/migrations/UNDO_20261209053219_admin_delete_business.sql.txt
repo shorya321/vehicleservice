@@ -1,0 +1,3 @@
+-- Undo for 20261209053219_admin_delete_business. Run only after the app code that
+-- calls admin_delete_business has been reverted.
+DROP FUNCTION IF EXISTS public.admin_delete_business(uuid);

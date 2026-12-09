@@ -4238,6 +4238,10 @@ export type Database = {
         }
         Returns: Json
       }
+      admin_delete_business: {
+        Args: { p_business_id: string }
+        Returns: undefined
+      }
       approve_vendor_application: {
         Args: {
           p_admin_notes?: string

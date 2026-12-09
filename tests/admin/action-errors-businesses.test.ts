@@ -99,7 +99,8 @@ describe('status changes', () => {
 
 describe('deleteBusinessAction', () => {
   it('keeps the linked-records message', async () => {
-    errors = { 'business_accounts.delete': { code: '23503', message: 'violates foreign key constraint "x"' } }
+    // The delete runs inside admin_delete_business, so its refusal arrives from the RPC.
+    rpcError = { code: '23503', message: 'violates foreign key constraint "x"' }
     await expect(deleteBusinessAction(BIZ)).resolves.toEqual({
       success: false,
       error: 'This business still has records linked from elsewhere and cannot be deleted yet.',
@@ -107,7 +108,7 @@ describe('deleteBusinessAction', () => {
   })
 
   it('never passes other database text through', async () => {
-    errors = { 'business_accounts.delete': raw }
+    rpcError = raw
     await expect(deleteBusinessAction(BIZ)).resolves.toEqual({
       success: false,
       error: 'Could not delete the business account. Please try again.',

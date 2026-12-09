@@ -237,69 +237,34 @@ async function deleteBusiness(businessId: string) {
       return { success: false, error: 'Business account not found' };
     }
 
-    const { data: businessUsers } = await supabaseAdmin
+    // Read the team before the delete cascades business_users away: their logins are
+    // removed afterwards. A failed read must refuse, or those logins are left behind.
+    const { data: businessUsers, error: membersError } = await supabaseAdmin
       .from('business_users')
       .select('auth_user_id')
       .eq('business_account_id', businessId);
 
-    const authUserIds = businessUsers?.map((u) => u.auth_user_id) ?? [];
-
-    if (business.custom_domain && business.custom_domain_verified && isVercelConfigured()) {
-      try {
-        await removeDomainFromVercel(business.custom_domain);
-      } catch {
-        console.error(`Failed to remove domain ${business.custom_domain} from Vercel`);
-      }
+    if (membersError) {
+      console.error('[admin] deleteBusiness team lookup failed:', membersError);
+      return {
+        success: false,
+        error: "Could not check this business's team. Nothing was deleted. Please try again.",
+      };
     }
 
-    if (business.stripe_customer_id && stripe) {
-      try {
-        await stripe.customers.del(business.stripe_customer_id);
-      } catch (stripeError: unknown) {
-        const isAlreadyDeleted =
-          stripeError instanceof Error &&
-          'code' in stripeError &&
-          (stripeError as { code: string }).code === 'resource_missing';
-        if (!isAlreadyDeleted) {
-          console.error(`Failed to delete Stripe customer ${business.stripe_customer_id}`);
-        }
-      }
-    }
+    const authUserIds = (businessUsers ?? []).map((u) => u.auth_user_id);
 
-    // business_quotation_items.converted_booking_id is ON DELETE RESTRICT, and
-    // RESTRICT is enforced immediately - so it aborts the account delete even
-    // though those very items are also being cascaded away (via quotations).
-    // Detach the links first; both sides are about to be removed regardless.
-    const { data: accountBookings } = await supabaseAdmin
-      .from('business_bookings')
-      .select('id')
-      .eq('business_account_id', businessId);
-
-    const bookingIds = (accountBookings ?? []).map((b) => b.id);
-
-    if (bookingIds.length > 0) {
-      // bqi_conversion_stamp requires converted_booking_id and converted_at to be
-      // null together, so both have to be cleared in the same update.
-      const { error: detachError } = await supabaseAdmin
-        .from('business_quotation_items')
-        .update({ converted_booking_id: null, converted_at: null })
-        .in('converted_booking_id', bookingIds);
-
-      if (detachError) {
-        console.error('Failed to detach quotation items from bookings:', detachError);
-        return {
-          success: false,
-          error: "Could not unlink this business's quotations from its bookings. Please try again.",
-        };
-      }
-    }
-
-    const { error: deleteError } = await supabaseAdmin
-      .from('business_accounts')
-      .delete()
-      .eq('id', businessId);
+    // Database first, in one transaction: unlink converted quotation items and
+    // delete the account. Anything outside the database is removed only once this
+    // has succeeded, so a refused delete leaves the business exactly as it was.
+    const { error: deleteError } = await supabaseAdmin.rpc('admin_delete_business', {
+      p_business_id: businessId,
+    });
 
     if (deleteError) {
+      if (deleteError.code === 'P0002') {
+        return { success: false, error: 'This business no longer exists. Refresh the page.' };
+      }
       return {
         success: false,
         error: dbRefusalMessage('deleteBusiness', deleteError, 'Could not delete the business account. Please try again.', {
@@ -308,18 +273,60 @@ async function deleteBusiness(businessId: string) {
       };
     }
 
-    for (const authUserId of authUserIds) {
-      try {
-        await supabaseAdmin.auth.admin.deleteUser(authUserId);
-      } catch {
-        console.error(`Failed to delete auth user ${authUserId}`);
-      }
-    }
+    await removeOutsideRecords(business, authUserIds);
 
     revalidatePath('/admin/businesses');
     return { success: true };
   } catch (error) {
+    console.error('[admin] deleteBusiness failed:', error);
     return { success: false, error: 'Failed to delete business account' };
+  }
+}
+
+interface DeletedBusiness {
+  id: string;
+  custom_domain: string | null;
+  custom_domain_verified: boolean | null;
+  stripe_customer_id: string | null;
+}
+
+/**
+ * Clean-up after the database delete has succeeded. The business is already gone, so
+ * a failure here cannot be undone or retried from the screen: each one is logged with
+ * the id needed to finish it by hand.
+ */
+async function removeOutsideRecords(business: DeletedBusiness, authUserIds: string[]): Promise<void> {
+  if (business.custom_domain && business.custom_domain_verified && isVercelConfigured()) {
+    try {
+      const result = await removeDomainFromVercel(business.custom_domain);
+      if (!result.success) {
+        console.error(`[admin] deleteBusiness ${business.id}: Vercel domain ${business.custom_domain} not removed:`, result.error);
+      }
+    } catch (error) {
+      console.error(`[admin] deleteBusiness ${business.id}: Vercel domain ${business.custom_domain} not removed:`, error);
+    }
+  }
+
+  if (business.stripe_customer_id && stripe) {
+    try {
+      await stripe.customers.del(business.stripe_customer_id);
+    } catch (stripeError: unknown) {
+      const isAlreadyDeleted =
+        stripeError instanceof Error &&
+        'code' in stripeError &&
+        (stripeError as { code: string }).code === 'resource_missing';
+      if (!isAlreadyDeleted) {
+        console.error(`[admin] deleteBusiness ${business.id}: Stripe customer ${business.stripe_customer_id} not deleted:`, stripeError);
+      }
+    }
+  }
+
+  for (const authUserId of authUserIds) {
+    // deleteUser returns its error rather than throwing it.
+    const { error } = await supabaseAdmin.auth.admin.deleteUser(authUserId);
+    if (error) {
+      console.error(`[admin] deleteBusiness ${business.id}: login ${authUserId} not deleted:`, error);
+    }
   }
 }
 
