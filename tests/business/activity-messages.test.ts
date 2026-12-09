@@ -70,7 +70,6 @@ describe('activity catalog', () => {
       'booking.bulk_deleted',
       'booking.cancelled_by_admin',
       'team.member_removed',
-      'wallet.frozen',
       'account.suspended',
     ] as const;
     for (const action of mustBeCritical) {
@@ -177,10 +176,10 @@ describe('renderActivityMessage', () => {
     // The owner must never see a platform admin's name or email.
     const text = activityMessageToText(
       renderActivityMessage(
-        makeEvent({ action: 'wallet.frozen', actorType: 'admin', actorName: 'Platform admin' })
+        makeEvent({ action: 'wallet.debited_by_admin', actorType: 'admin', actorName: 'Platform admin' })
       )
     );
-    expect(text).toContain('Platform admin froze your wallet');
+    expect(text).toContain('Platform admin deducted');
   });
 });
 

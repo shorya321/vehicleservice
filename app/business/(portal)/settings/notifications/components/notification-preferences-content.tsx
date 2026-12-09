@@ -24,8 +24,6 @@ import {
   Mail,
   CheckCircle2,
   AlertTriangle,
-  ShieldAlert,
-  TrendingDown,
   FileText,
 } from 'lucide-react';
 
@@ -39,8 +37,6 @@ interface NotificationConfig {
 interface NotificationPreferences {
   low_balance_alert?: NotificationConfig;
   transaction_completed?: NotificationConfig;
-  wallet_frozen?: NotificationConfig;
-  spending_limit_reached?: NotificationConfig;
   monthly_statement?: NotificationConfig;
 }
 
@@ -59,21 +55,6 @@ const notificationTypes = {
     description: 'Receive confirmation for every wallet transaction',
     iconBg: 'bg-emerald-500/10',
     iconColor: 'text-emerald-600 dark:text-emerald-400',
-  },
-  wallet_frozen: {
-    icon: ShieldAlert,
-    title: 'Wallet Frozen',
-    description: 'Get notified when your wallet is frozen (always on)',
-    iconBg: 'bg-red-500/10',
-    iconColor: 'text-red-600 dark:text-red-400',
-    disabled: true,
-  },
-  spending_limit_reached: {
-    icon: TrendingDown,
-    title: 'Spending Limit Reached',
-    description: 'Get notified when you reach your spending limits',
-    iconBg: 'bg-amber-500/10',
-    iconColor: 'text-amber-600 dark:text-amber-400',
   },
   monthly_statement: {
     icon: FileText,
@@ -178,10 +159,6 @@ export function NotificationPreferencesContent() {
 
   // Helper to check if a notification is enabled
   const isEnabled = (key: keyof NotificationPreferences) => {
-    if (key === 'wallet_frozen') return true; // Always on
-    if (key === 'spending_limit_reached') {
-      return preferences[key]?.enabled !== false;
-    }
     return preferences[key]?.enabled || false;
   };
 
@@ -297,79 +274,6 @@ export function NotificationPreferencesContent() {
               </div>
             </CardHeader>
             {isEnabled('transaction_completed') && (
-              <CardContent className="pt-0">
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <Mail className="h-4 w-4" />
-                  <span>Notifications sent via email</span>
-                </div>
-              </CardContent>
-            )}
-          </Card>
-        </motion.div>
-
-        {/* Wallet Frozen */}
-        <motion.div variants={prefersReducedMotion ? undefined : itemVariants}>
-          <Card className="bg-card border border-border rounded-xl shadow-sm transition-all duration-300 hover:shadow-md">
-            <CardHeader className="pb-3">
-              <div className="flex items-start justify-between gap-4">
-                <div className="flex items-start gap-4">
-                  <div className={cn(
-                    'flex h-10 w-10 shrink-0 items-center justify-center rounded-lg',
-                    notificationTypes.wallet_frozen.iconBg
-                  )}>
-                    <ShieldAlert className={cn('h-5 w-5', notificationTypes.wallet_frozen.iconColor)} />
-                  </div>
-                  <div>
-                    <CardTitle className="text-base font-semibold text-foreground">
-                      {notificationTypes.wallet_frozen.title}
-                    </CardTitle>
-                    <CardDescription className="mt-1 text-sm text-muted-foreground">
-                      {notificationTypes.wallet_frozen.description}
-                    </CardDescription>
-                  </div>
-                </div>
-                <Switch checked={true} disabled />
-              </div>
-            </CardHeader>
-            <CardContent className="pt-0">
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Mail className="h-4 w-4" />
-                <span>Critical notifications cannot be disabled</span>
-              </div>
-            </CardContent>
-          </Card>
-        </motion.div>
-
-        {/* Spending Limit Reached */}
-        <motion.div variants={prefersReducedMotion ? undefined : itemVariants}>
-          <Card className="bg-card border border-border rounded-xl shadow-sm transition-all duration-300 hover:shadow-md">
-            <CardHeader className="pb-3">
-              <div className="flex items-start justify-between gap-4">
-                <div className="flex items-start gap-4">
-                  <div className={cn(
-                    'flex h-10 w-10 shrink-0 items-center justify-center rounded-lg',
-                    notificationTypes.spending_limit_reached.iconBg
-                  )}>
-                    <TrendingDown className={cn('h-5 w-5', notificationTypes.spending_limit_reached.iconColor)} />
-                  </div>
-                  <div>
-                    <CardTitle className="text-base font-semibold text-foreground">
-                      {notificationTypes.spending_limit_reached.title}
-                    </CardTitle>
-                    <CardDescription className="mt-1 text-sm text-muted-foreground">
-                      {notificationTypes.spending_limit_reached.description}
-                    </CardDescription>
-                  </div>
-                </div>
-                <Switch
-                  checked={isEnabled('spending_limit_reached')}
-                  onCheckedChange={(checked) =>
-                    updatePreference('spending_limit_reached', { enabled: checked })
-                  }
-                />
-              </div>
-            </CardHeader>
-            {isEnabled('spending_limit_reached') && (
               <CardContent className="pt-0">
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Mail className="h-4 w-4" />

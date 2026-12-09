@@ -70,11 +70,6 @@ const PLATFORM_ONLY: Array<[file: string, fn: string, why: string]> = [
     'sendBusinessRejectionEmail',
     'a rejection must not depend on the rejected party mail server',
   ],
-  [
-    'wallet-emails.ts',
-    'sendWalletFrozenEmail',
-    'enforcement notice must arrive even when the tenant is uncooperative',
-  ],
   ['admin-emails.ts', 'sendNewBookingNotificationEmail', 'recipient is the platform admin'],
   ['admin-emails.ts', 'sendNewUserNotificationEmail', 'recipient is the platform admin'],
   [
@@ -139,7 +134,6 @@ const PASSENGER_SCOPED: Array<[file: string, fn: string]> = [
   ['business-emails.ts', 'sendBusinessCustomerBookingCompletedEmail'],
   ['wallet-emails.ts', 'sendLowBalanceAlert'],
   ['wallet-emails.ts', 'sendTransactionCompletedEmail'],
-  ['wallet-emails.ts', 'sendSpendingLimitReachedEmail'],
   ['wallet-emails.ts', 'sendMonthlyStatementEmail'],
 ];
 

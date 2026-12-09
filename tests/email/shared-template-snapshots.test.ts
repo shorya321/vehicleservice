@@ -48,9 +48,7 @@ import BookingDatetimeModifiedEmail from '@/lib/email/templates/vendor/booking-d
 import VendorBookingUnassignedEmail from '@/lib/email/templates/vendor/booking-unassigned';
 import LowBalanceAlertEmail from '@/lib/email/templates/wallet/low-balance-alert';
 import MonthlyStatementEmail from '@/lib/email/templates/wallet/monthly-statement';
-import SpendingLimitReachedEmail from '@/lib/email/templates/wallet/spending-limit-reached';
 import TransactionCompletedEmail from '@/lib/email/templates/wallet/transaction-completed';
-import WalletFrozenEmail from '@/lib/email/templates/wallet/wallet-frozen';
 
 const originalEnv = { ...process.env };
 
@@ -323,17 +321,6 @@ const CASES: readonly Case[] = [
     pdfUrl: 'https://infiniatransfers.com/statement.pdf',
     walletUrl: 'https://infiniatransfers.com/business/wallet',
   }],
-  ['wallet/spending-limit-reached', SpendingLimitReachedEmail, {
-    businessName: 'Acme Hotel Group',
-    limitType: 'daily',
-    limitAmount: 5000,
-    currentSpend: 5000,
-    currency: 'AED',
-    rejectedTransactionAmount: 450,
-    resetDate: '11 August 2026',
-    walletUrl: 'https://infiniatransfers.com/business/wallet',
-    supportUrl: 'https://infiniatransfers.com/support',
-  }],
   ['wallet/transaction-completed', TransactionCompletedEmail, {
     businessName: 'Acme Hotel Group',
     transactionType: 'credit',
@@ -345,15 +332,6 @@ const CASES: readonly Case[] = [
     transactionDate: '10 August 2026',
     transactionId: 'TXN-0001',
     walletUrl: 'https://infiniatransfers.com/business/wallet',
-  }],
-  ['wallet/wallet-frozen', WalletFrozenEmail, {
-    businessName: 'Acme Hotel Group',
-    currentBalance: 750,
-    currency: 'AED',
-    freezeReason: 'Pending compliance review',
-    frozenBy: 'Platform admin',
-    freezeDate: '10 August 2026',
-    supportUrl: 'https://infiniatransfers.com/support',
   }],
 ];
 
@@ -374,6 +352,6 @@ describe('shared email templates render identically under the platform brand', (
 
   it('covers every shared template on disk', () => {
     // A new shared template added without a snapshot silently escapes this gate.
-    expect(CASES).toHaveLength(28);
+    expect(CASES).toHaveLength(26);
   });
 });

@@ -211,10 +211,8 @@ async function stampConverted(
   if (error) console.error('Failed to stamp converted quotation item:', error);
 }
 
-/** deduct_from_wallet raises prose exceptions; surface the useful ones verbatim. */
+/** deduct_from_wallet raises prose exceptions; only the balance one is for the user. */
 export function friendlyError(message: string): string {
   if (message.includes('Insufficient wallet balance')) return 'Insufficient wallet balance';
-  if (message.includes('frozen')) return 'Your wallet is frozen';
-  if (message.includes('limit')) return message.replace(/^.*?ERROR:\s*/, '');
   return 'Could not create this booking';
 }

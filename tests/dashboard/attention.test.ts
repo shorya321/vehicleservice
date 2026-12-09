@@ -193,19 +193,15 @@ describe('countExpiringVendorDocuments', () => {
 })
 
 describe('isLowWallet', () => {
-  it('flags a frozen wallet whatever its balance', () => {
-    expect(isLowWallet({ wallet_balance: 5000, wallet_frozen_at: '2026-10-01T00:00:00Z', notification_preferences: null })).toBe(true)
-  })
-
   it('uses the account threshold', () => {
     const prefs = { low_balance_alert: { threshold: 500 } }
-    expect(isLowWallet({ wallet_balance: 499, wallet_frozen_at: null, notification_preferences: prefs })).toBe(true)
-    expect(isLowWallet({ wallet_balance: 500, wallet_frozen_at: null, notification_preferences: prefs })).toBe(false)
+    expect(isLowWallet({ wallet_balance: 499, notification_preferences: prefs })).toBe(true)
+    expect(isLowWallet({ wallet_balance: 500, notification_preferences: prefs })).toBe(false)
   })
 
   it('falls back to 100 when no threshold is set', () => {
-    expect(isLowWallet({ wallet_balance: 99, wallet_frozen_at: null, notification_preferences: {} })).toBe(true)
-    expect(isLowWallet({ wallet_balance: 100, wallet_frozen_at: null, notification_preferences: null })).toBe(false)
+    expect(isLowWallet({ wallet_balance: 99, notification_preferences: {} })).toBe(true)
+    expect(isLowWallet({ wallet_balance: 100, notification_preferences: null })).toBe(false)
   })
 })
 

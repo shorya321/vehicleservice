@@ -10,8 +10,6 @@ import { apiSuccess, apiError } from '@/lib/business/api-utils';
 import {
   sendTransactionCompletedEmail,
   sendLowBalanceAlert,
-  sendWalletFrozenEmail,
-  sendSpendingLimitReachedEmail,
 } from '@/lib/email/services/wallet-emails';
 import { getAppUrl } from '@/lib/email/config';
 
@@ -42,8 +40,7 @@ export async function POST(request: NextRequest) {
       .from('business_accounts')
       // The column is `address`. This selected `business_address`, which does not exist,
       // so PostgREST failed with 42703, the guard below returned 404, and EVERY wallet
-      // notification email died before it was composed: low balance, spending limit,
-      // transaction completed, and wallet frozen, across all five callers.
+      // notification email died before it was composed.
       .select('id, business_name, business_email, business_phone, address, currency, wallet_balance, notification_preferences')
       .eq('id', business_account_id)
       .single();
@@ -70,9 +67,6 @@ export async function POST(request: NextRequest) {
     // Prepare common email data
     const baseEmailData = {
       // Routes wallet notifications through the tenant's own SMTP credentials and brand.
-      // The one exception is the wallet-frozen notice, which sendWalletFrozenEmail
-      // deliberately forces onto platform credentials: an enforcement message has to
-      // arrive even when the tenant's own mail server is part of the problem.
       businessAccountId: business_account_id as string,
       businessName: businessAccount.business_name,
       businessEmail: businessAccount.business_email,
@@ -105,29 +99,6 @@ export async function POST(request: NextRequest) {
           ...baseEmailData,
           currentBalance: businessAccount.wallet_balance,
           threshold: baseEmailData.threshold || notificationConfig?.threshold || 100,
-        });
-        break;
-
-      case 'wallet_frozen':
-        emailResult = await sendWalletFrozenEmail({
-          ...baseEmailData,
-          currentBalance: businessAccount.wallet_balance,
-          freezeReason: baseEmailData.freezeReason || 'Administrative action',
-          frozenBy: baseEmailData.frozenBy || 'System',
-          freezeDate: baseEmailData.freezeDate ? new Date(baseEmailData.freezeDate) : new Date(),
-          supportUrl: `${getAppUrl()}/support`,
-        });
-        break;
-
-      case 'spending_limit_reached':
-        emailResult = await sendSpendingLimitReachedEmail({
-          ...baseEmailData,
-          limitType: baseEmailData.limitType || 'daily',
-          limitAmount: baseEmailData.limitAmount,
-          currentSpend: baseEmailData.currentSpend,
-          rejectedTransactionAmount: baseEmailData.rejectedTransactionAmount,
-          resetDate: baseEmailData.resetDate ? new Date(baseEmailData.resetDate) : undefined,
-          supportUrl: `${getAppUrl()}/support`,
         });
         break;
 

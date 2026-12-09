@@ -16,7 +16,7 @@ import { clearTransporterCache } from '@/lib/email/transport/transporter';
 import { sendDriverBookingAssignmentEmail, sendDriverBookingUnassignmentEmail } from '@/lib/email/services/driver-emails';
 import { sendBookingConfirmationEmail, sendBookingStatusUpdateEmail } from '@/lib/email/services/booking-emails';
 import { sendBookingAssignmentEmail, sendVendorApplicationApprovedEmail } from '@/lib/email/services/vendor-emails';
-import { sendLowBalanceAlert, sendWalletFrozenEmail } from '@/lib/email/services/wallet-emails';
+import { sendLowBalanceAlert } from '@/lib/email/services/wallet-emails';
 import { startSmtpSink, type SmtpSink } from './helpers/smtp-sink';
 
 const originalEnv = { ...process.env };
@@ -234,22 +234,6 @@ describe('collapsed send paths still deliver', () => {
     expect(result.success).toBe(true);
     expect(sentSubject()).toBe('Low Balance Alert - AED 120.00 remaining');
   });
-
-  it('wallet frozen', async () => {
-    const result = await sendWalletFrozenEmail({
-      businessName: 'Acme Hotel',
-      businessEmail: 'owner@acmehotel.com',
-      currentBalance: 120,
-      currency: 'AED',
-      freezeReason: 'Chargeback under review',
-      frozenBy: 'Platform admin',
-      freezeDate: new Date('2026-08-07T10:00:00Z'),
-      supportUrl: 'https://example.com/contact',
-    });
-
-    expect(result.success).toBe(true);
-    expect(sentMessage()).toContain('Subject: Your Wallet Has Been Frozen - Action Required');
-  });
 });
 
 describe('behaviour the refactor intentionally changed', () => {
@@ -276,24 +260,6 @@ describe('behaviour the refactor intentionally changed', () => {
 });
 
 describe('routing rule', () => {
-  it('keeps a wallet freeze on platform credentials even when a tenant is named', async () => {
-    const result = await sendWalletFrozenEmail({
-      businessAccountId: '11111111-1111-4111-8111-111111111111',
-      businessName: 'Acme Hotel',
-      businessEmail: 'owner@acmehotel.com',
-      currentBalance: 0,
-      currency: 'AED',
-      freezeReason: 'Enforcement',
-      frozenBy: 'Platform admin',
-      freezeDate: new Date('2026-08-07T10:00:00Z'),
-      supportUrl: 'https://example.com/contact',
-    });
-
-    // A freeze notice must reach the tenant even when the tenant's own mail server is
-    // part of the problem, so it never routes through tenant credentials.
-    expect(result.provider).toBe('platform_smtp');
-  });
-
   it('routes a tenant-facing wallet alert through the tenant scope', async () => {
     const result = await sendLowBalanceAlert({
       businessAccountId: '11111111-1111-4111-8111-111111111111',

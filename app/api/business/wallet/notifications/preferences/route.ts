@@ -20,14 +20,6 @@ const notificationPreferencesSchema = z.object({
     enabled: z.boolean(),
     channels: z.array(z.enum(['email'])),
   }).optional(),
-  wallet_frozen: z.object({
-    enabled: z.boolean(),
-    channels: z.array(z.enum(['email'])),
-  }).optional(),
-  spending_limit_reached: z.object({
-    enabled: z.boolean(),
-    channels: z.array(z.enum(['email'])),
-  }).optional(),
   monthly_statement: z.object({
     enabled: z.boolean(),
     channels: z.array(z.enum(['email'])),

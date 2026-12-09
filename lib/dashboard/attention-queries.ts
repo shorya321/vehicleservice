@@ -81,7 +81,7 @@ async function healthCounts(client: AdminClient) {
     rows(
       client
         .from('business_accounts')
-        .select('wallet_balance, wallet_frozen_at, notification_preferences')
+        .select('wallet_balance, notification_preferences')
         .eq('status', 'active')
     ),
     rows(

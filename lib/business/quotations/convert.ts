@@ -12,11 +12,10 @@
  *
  * 2. PREFLIGHT. Every trip is re-priced and every wallet rule checked BEFORE any booking is
  *    created. Price signatures expire after 30 minutes, so the stored net is only ever an
- *    estimate; and deduct_from_wallet enforces three spending limits, so checking the balance
- *    alone would strand a quotation half-converted partway down the loop.
+ *    estimate; and the wallet must cover the whole itinerary, or a short balance would strand
+ *    a quotation half-converted partway down the loop.
  */
 
-import { startOfBookingDayUtc, startOfBookingMonthUtc } from "@/lib/business/utils/timezone";
 import crypto from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { calculateBusinessBookingPrice } from '@/lib/business/price-calculation';
@@ -349,11 +348,9 @@ export async function preflightConversion(
 }
 
 /**
- * Every rule deduct_from_wallet enforces, checked against the TOTAL rather than per booking.
- *
- * The per-transaction cap deserves care: conversion creates N separate deductions, each of
- * which would individually pass a cap the whole itinerary blows through. Enforcing the sum
- * here closes that hole deliberately rather than by accident.
+ * The balance against the TOTAL rather than per booking: conversion creates N separate
+ * deductions, and the wallet has to cover all of them. Wallets are prepaid, so the
+ * balance is the only rule deduct_from_wallet enforces.
  */
 async function checkWallet(
   supabase: SupabaseClient,
@@ -362,65 +359,15 @@ async function checkWallet(
 ): Promise<string | null> {
   const { data: account } = await supabase
     .from('business_accounts')
-    .select(
-      'wallet_balance, wallet_frozen, spending_limits_enabled, max_transaction_amount, max_daily_spend, max_monthly_spend'
-    )
+    .select('wallet_balance')
     .eq('id', businessAccountId)
     .single();
 
   if (!account) return 'Business account not found';
-  if (account.wallet_frozen) return 'Your wallet is frozen. Please contact support.';
 
   if (Number(account.wallet_balance) < totalNetAed) {
     return `Insufficient wallet balance. This conversion needs AED ${totalNetAed.toFixed(2)}.`;
   }
 
-  if (!account.spending_limits_enabled) return null;
-
-  if (
-    account.max_transaction_amount !== null &&
-    totalNetAed > Number(account.max_transaction_amount)
-  ) {
-    return `This conversion totals AED ${totalNetAed.toFixed(2)}, above your per-transaction limit of AED ${Number(account.max_transaction_amount).toFixed(2)}.`;
-  }
-
-  // The same boundaries deduct_from_wallet enforces, which resolve through
-  // platform_timezone() in SQL. Local Date constructors gave a server-local day
-  // and month, so this pre-flight check and the database check disagreed for
-  // the first four hours of every day: a conversion could pass here and then be
-  // rejected by the deduction, or the reverse.
-  const startOfDay = startOfBookingDayUtc().toISOString();
-  const startOfMonth = startOfBookingMonthUtc().toISOString();
-
-  if (account.max_daily_spend !== null) {
-    const spent = await spendSince(supabase, businessAccountId, startOfDay);
-    if (spent + totalNetAed > Number(account.max_daily_spend)) {
-      return `This conversion would exceed your daily spending limit of AED ${Number(account.max_daily_spend).toFixed(2)}.`;
-    }
-  }
-
-  if (account.max_monthly_spend !== null) {
-    const spent = await spendSince(supabase, businessAccountId, startOfMonth);
-    if (spent + totalNetAed > Number(account.max_monthly_spend)) {
-      return `This conversion would exceed your monthly spending limit of AED ${Number(account.max_monthly_spend).toFixed(2)}.`;
-    }
-  }
-
   return null;
-}
-
-/** Debits since a boundary. Mirrors deduct_from_wallet's own `amount < 0` accounting. */
-async function spendSince(
-  supabase: SupabaseClient,
-  businessAccountId: string,
-  since: string
-): Promise<number> {
-  const { data } = await supabase
-    .from('wallet_transactions')
-    .select('amount')
-    .eq('business_account_id', businessAccountId)
-    .lt('amount', 0)
-    .gte('created_at', since);
-
-  return (data ?? []).reduce((sum, row) => sum + Math.abs(Number(row.amount)), 0);
 }

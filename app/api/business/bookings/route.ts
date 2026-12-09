@@ -180,8 +180,8 @@ export const POST = requireBusinessAuth(async (request: NextRequest, user) => {
           currency: 'AED',
           metadata: {
             reason_code: rejectionReason,
-            // A curated sentence, never error.message: that string can carry the
-            // exact balance and limits, and it is not written for an owner.
+            // A curated sentence, never error.message: that string carries the
+            // exact balance, and it is not written for an owner.
             reason_public: WALLET_REFUSAL_PUBLIC[rejectionReason],
             attempted_by_label: user.memberName ?? user.memberEmail ?? 'A team member',
           },
@@ -191,83 +191,6 @@ export const POST = requireBusinessAuth(async (request: NextRequest, user) => {
       // Check for nonce replay (duplicate signature usage)
       if (error.message.includes('idx_business_bookings_price_signature_nonce')) {
         return apiError('This booking quote has already been used. Please get a new quote.', 409);
-      }
-
-      // Check for spending limit exceeded errors and send notifications
-      if (rejectionReason === 'spending_limit_exceeded') {
-        const isDailyLimit = error.message.includes('Daily');
-        const limitType = isDailyLimit ? 'daily' : 'monthly';
-
-        // Send spending limit notification asynchronously (don't await to not slow down response)
-        (async () => {
-          try {
-            // Get owner's auth_user_id for in-app notification
-            const { data: ownerUser } = await supabaseAdmin
-              .from('business_users')
-              .select('auth_user_id')
-              .eq('business_account_id', user.businessAccountId)
-              .eq('role', 'owner')
-              .single();
-
-            // Get business account details
-            const { data: account } = await supabaseAdmin
-              .from('business_accounts')
-              .select('max_daily_spend, max_monthly_spend, currency')
-              .eq('id', user.businessAccountId)
-              .single();
-
-            const limitAmount = isDailyLimit ? account?.max_daily_spend : account?.max_monthly_spend;
-            const currency = account?.currency || 'AED';
-
-            // Send in-app notification
-            if (ownerUser?.auth_user_id) {
-              await supabaseAdmin.rpc('create_business_notification', {
-                p_business_user_auth_id: ownerUser.auth_user_id,
-                p_category: 'payment',
-                p_type: 'spending_limit_reached',
-                p_title: `${isDailyLimit ? 'Daily' : 'Monthly'} Spending Limit Reached`,
-                p_message: `Your ${limitType} spending limit of ${limitAmount} ${currency} has been reached. Transaction rejected.`,
-                p_data: {
-                  limit_type: limitType,
-                  limit_amount: limitAmount,
-                  rejected_amount: verifiedTotalPrice,
-                  currency,
-                },
-                p_link: '/business/wallet/settings',
-              });
-            }
-
-            // Send email notification via internal API
-            // getAppUrl(), not the bare env var: unset, `${process.env.NEXT_PUBLIC_APP_URL}`
-            // interpolates to the string "undefined" and fetch throws on the URL, which the
-            // catch below then swallows.
-            //
-            // Keep this absolute and pinned to the platform origin. /api/internal/* is
-            // outside the custom-domain allowlist in lib/business/domain-routing.ts, so a
-            // relative URL would be answered with a 307 to /business/login by proxy.ts and
-            // fail as a 200 with an HTML body.
-            await fetch(`${getAppUrl()}/api/internal/send-notification`, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`,
-              },
-              body: JSON.stringify({
-                notification_type: 'spending_limit_reached',
-                business_account_id: user.businessAccountId,
-                email_data: {
-                  limitType,
-                  limitAmount,
-                  currentSpend: limitAmount, // Already at limit
-                  rejectedTransactionAmount: verifiedTotalPrice,
-                },
-              }),
-            });
-          } catch (notifyError) {
-            console.error('Failed to send spending limit notification:', notifyError);
-          }
-        })();
-
       }
 
       if (rejectionReason) {

@@ -1,6 +1,6 @@
 /**
- * Wallet side effects of a business trip booking: the spending-limit notice when the wallet
- * refuses, and the low-balance alert after a successful charge.
+ * Wallet side effect of a business trip booking: the low-balance alert after a successful
+ * charge.
  * SCOPE: Business module ONLY. Same behaviour as the one-way route (../route.ts), kept as its own
  * copy so that route stays untouched.
  */
@@ -32,52 +32,6 @@ async function ownerAuthId(supabase: SupabaseClient, businessAccountId: string):
     .limit(1)
     .maybeSingle();
   return (data?.auth_user_id as string | null | undefined) ?? null;
-}
-
-export async function noticeSpendingLimit(
-  supabase: SupabaseClient,
-  businessAccountId: string,
-  isDailyLimit: boolean,
-  rejectedAmount: number
-): Promise<void> {
-  try {
-    const limitType = isDailyLimit ? 'daily' : 'monthly';
-    const [ownerId, { data: account }] = await Promise.all([
-      ownerAuthId(supabase, businessAccountId),
-      supabase
-        .from('business_accounts')
-        .select('max_daily_spend, max_monthly_spend, currency')
-        .eq('id', businessAccountId)
-        .single(),
-    ]);
-    const limitAmount = isDailyLimit ? account?.max_daily_spend : account?.max_monthly_spend;
-    const currency = account?.currency || 'AED';
-
-    if (ownerId) {
-      await supabase.rpc('create_business_notification', {
-        p_business_user_auth_id: ownerId,
-        p_category: 'payment',
-        p_type: 'spending_limit_reached',
-        p_title: `${isDailyLimit ? 'Daily' : 'Monthly'} Spending Limit Reached`,
-        p_message: `Your ${limitType} spending limit of ${limitAmount} ${currency} has been reached. Transaction rejected.`,
-        p_data: { limit_type: limitType, limit_amount: limitAmount, rejected_amount: rejectedAmount, currency },
-        p_link: '/business/wallet/settings',
-      });
-    }
-
-    await postInternalNotice({
-      notification_type: 'spending_limit_reached',
-      business_account_id: businessAccountId,
-      email_data: {
-        limitType,
-        limitAmount,
-        currentSpend: limitAmount,
-        rejectedTransactionAmount: rejectedAmount,
-      },
-    });
-  } catch (error) {
-    console.error('Failed to send spending limit notification:', error);
-  }
 }
 
 export async function noticeLowBalance(supabase: SupabaseClient, businessAccountId: string): Promise<void> {

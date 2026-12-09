@@ -12,9 +12,9 @@ import {
   Activity, ArrowDownCircle, ArrowRightLeft, ArrowUpCircle, BadgeCheck, BadgeX,
   Ban, Bell, BellRing, Building2, CalendarCheck, CalendarClock, CalendarPlus,
   CalendarX, CheckCircle2, CreditCard, Download, Eraser, FileCheck, FilePen,
-  FilePlus, FileText, Gauge, Globe, GlobeLock, Hash, ImageOff, ImagePlus,
+  FilePlus, FileText, Globe, GlobeLock, Hash, ImageOff, ImagePlus,
   KeyRound, LogIn, LogOut, Palette, RefreshCw, Settings, ShieldAlert,
-  ShieldCheck, ShieldX, Snowflake, Sun, Trash2, Truck, Undo2, UserCheck,
+  ShieldCheck, ShieldX, Trash2, Truck, Undo2, UserCheck,
   UserCog, UserMinus, UserPlus, UserX, Users, Wallet, XCircle,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -24,9 +24,9 @@ const ICONS: Record<string, LucideIcon> = {
   Activity, ArrowDownCircle, ArrowRightLeft, ArrowUpCircle, BadgeCheck, BadgeX,
   Ban, Bell, BellRing, Building2, CalendarCheck, CalendarClock, CalendarPlus,
   CalendarX, CheckCircle2, CreditCard, Download, Eraser, FileCheck, FilePen,
-  FilePlus, FileText, Gauge, Globe, GlobeLock, Hash, ImageOff, ImagePlus,
+  FilePlus, FileText, Globe, GlobeLock, Hash, ImageOff, ImagePlus,
   KeyRound, LogIn, LogOut, Palette, RefreshCw, Settings, ShieldAlert,
-  ShieldCheck, ShieldX, Snowflake, Sun, Trash2, Truck, Undo2, UserCheck,
+  ShieldCheck, ShieldX, Trash2, Truck, Undo2, UserCheck,
   UserCog, UserMinus, UserPlus, UserX, Users, Wallet, XCircle,
 };
 
@@ -40,7 +40,7 @@ const MONEY_IN = new Set([
 /** Actions that take money, destroy something, or are otherwise dangerous. */
 const NEGATIVE = new Set([
   'wallet.debited', 'wallet.debited_by_admin', 'wallet.topup_failed',
-  'wallet.payment_rejected', 'wallet.frozen',
+  'wallet.payment_rejected',
   'booking.deleted', 'booking.bulk_deleted', 'booking.cancelled',
   'booking.cancelled_by_admin', 'booking.rejected_by_vendor',
   'quotation.deleted', 'team.member_removed', 'team.member_deactivated',

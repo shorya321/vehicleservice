@@ -18,7 +18,7 @@ import {
   walletRefusal,
   walletRefusalResponse,
 } from '@/lib/business/bookings/wallet-refusal';
-import { noticeLowBalance, noticeSpendingLimit } from './wallet-notices';
+import { noticeLowBalance } from './wallet-notices';
 import { sendTripCreatedEmails } from './trip-emails';
 
 /** Mail goes out inside after(); see ../route.ts for why 60. */
@@ -96,9 +96,6 @@ export const POST = requireBusinessAuth(async (request: Request, user) => {
       }
       if (error.message.includes('price_signature_nonce')) {
         return apiError('This booking quote has already been used. Please get a new quote.', 409);
-      }
-      if (reason === 'spending_limit_exceeded') {
-        void noticeSpendingLimit(supabaseAdmin, user.businessAccountId, error.message.includes('Daily'), trip.quote.total);
       }
       if (reason) {
         const refusal = walletRefusalResponse(reason, error.message);

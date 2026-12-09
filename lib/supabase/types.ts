@@ -4486,14 +4486,6 @@ export type Database = {
           transaction_type: string
         }[]
       }
-      freeze_business_wallet: {
-        Args: {
-          p_admin_user_id: string
-          p_business_account_id: string
-          p_reason: string
-        }
-        Returns: Json
-      }
       generate_booking_number: { Args: never; Returns: string }
       generate_monthly_statement_data: {
         Args: { p_business_account_id: string; p_month: number; p_year: number }
@@ -4963,31 +4955,11 @@ export type Database = {
           transaction_type: string
         }[]
       }
-      set_spending_limits: {
-        Args: {
-          p_admin_user_id: string
-          p_business_account_id: string
-          p_enabled?: boolean
-          p_max_daily_spend?: number
-          p_max_monthly_spend?: number
-          p_max_transaction_amount?: number
-          p_reason?: string
-        }
-        Returns: Json
-      }
       show_limit: { Args: never; Returns: number }
       show_trgm: { Args: { "": string }; Returns: string[] }
       swap_quotation_item_vehicle: {
         Args: { p_item_id: string; p_vehicle_type_id: string }
         Returns: undefined
-      }
-      unfreeze_business_wallet: {
-        Args: {
-          p_admin_user_id: string
-          p_business_account_id: string
-          p_reason: string
-        }
-        Returns: Json
       }
       update_last_low_balance_alert: {
         Args: { p_business_account_id: string }

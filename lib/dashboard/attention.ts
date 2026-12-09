@@ -87,7 +87,7 @@ const DEFINITIONS: Record<AttentionKey, Omit<AttentionItem, 'key' | 'count'>> = 
   },
   lowWallets: {
     label: 'Low business wallets',
-    description: 'Below their alert threshold or frozen',
+    description: 'Below their alert threshold',
     href: '/admin/businesses?status=active',
     tone: 'waiting',
   },
@@ -240,7 +240,6 @@ export function countExpiringVendorDocuments(rows: VendorDocumentsRow[], today: 
 
 interface WalletRow {
   wallet_balance: number | null
-  wallet_frozen_at: string | null
   notification_preferences: unknown
 }
 
@@ -252,9 +251,8 @@ function lowBalanceThreshold(preferences: unknown): number {
   return Number.isFinite(threshold) ? threshold : DEFAULT_LOW_BALANCE_THRESHOLD
 }
 
-/** A frozen wallet, or a balance below the account's own alert threshold. */
+/** A balance below the account's own alert threshold. */
 export function isLowWallet(account: WalletRow): boolean {
-  if (account.wallet_frozen_at) return true
   return Number(account.wallet_balance ?? 0) < lowBalanceThreshold(account.notification_preferences)
 }
 

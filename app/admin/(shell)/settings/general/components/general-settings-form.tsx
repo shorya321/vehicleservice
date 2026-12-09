@@ -268,7 +268,7 @@ export function GeneralSettingsForm({ currentSettings }: GeneralSettingsFormProp
                     zone, for every user wherever they are. Stored timestamps are not
                     rewritten, so changing this re-reads existing history against the new
                     clock: figures that count a day or a month, such as bookings today or
-                    wallet spending limits, will shift accordingly.
+                    revenue this month, will shift accordingly.
                   </p>
                   <FormMessage />
                 </FormItem>

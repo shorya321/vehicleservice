@@ -2,7 +2,7 @@
  * Business Notification Preferences Settings Page
  *
  * These are the BUSINESS's wallet alert preferences (low balance threshold,
- * spending limit warnings, monthly statements) stored on
+ * transaction confirmations, monthly statements) stored on
  * business_accounts.notification_preferences - not a member's own inbox.
  * Owner only. A staff member's own notifications live at /business/notifications.
  */

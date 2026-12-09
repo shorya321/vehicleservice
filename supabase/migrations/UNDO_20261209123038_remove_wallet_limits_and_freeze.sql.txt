@@ -1,0 +1,445 @@
+-- UNDO for remove_wallet_limits_and_freeze. Restores the three admin functions, the
+-- limit and freeze checks in deduct_from_wallet, and the trigger branches. Only works
+-- while the columns still exist (before the column-drop migration).
+
+CREATE OR REPLACE FUNCTION public.deduct_from_wallet(p_business_account_id uuid, p_amount numeric, p_description text, p_booking_id uuid DEFAULT NULL::uuid, p_currency character varying DEFAULT 'AED'::character varying)
+ RETURNS json
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_current_balance DECIMAL(12, 2);
+  v_new_balance DECIMAL(12, 2);
+  v_transaction_id UUID;
+  v_wallet_frozen BOOLEAN;
+  v_spending_limits_enabled BOOLEAN;
+  v_max_transaction_amount DECIMAL(12, 2);
+  v_max_daily_spend DECIMAL(12, 2);
+  v_max_monthly_spend DECIMAL(12, 2);
+  v_daily_spend DECIMAL(12, 2);
+  v_monthly_spend DECIMAL(12, 2);
+  v_tz TEXT;
+  v_day_start TIMESTAMPTZ;
+  v_month_start TIMESTAMPTZ;
+BEGIN
+  IF p_amount <= 0 THEN
+    RAISE EXCEPTION 'Deduction amount must be positive';
+  END IF;
+
+  v_tz := platform_timezone();
+  v_day_start := date_trunc('day', now() AT TIME ZONE v_tz) AT TIME ZONE v_tz;
+  v_month_start := date_trunc('month', now() AT TIME ZONE v_tz) AT TIME ZONE v_tz;
+
+  SELECT wallet_balance, wallet_frozen, spending_limits_enabled,
+         max_transaction_amount, max_daily_spend, max_monthly_spend
+  INTO v_current_balance, v_wallet_frozen, v_spending_limits_enabled,
+       v_max_transaction_amount, v_max_daily_spend, v_max_monthly_spend
+  FROM business_accounts
+  WHERE id = p_business_account_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Business account not found';
+  END IF;
+
+  IF v_wallet_frozen THEN
+    RAISE EXCEPTION 'Wallet is frozen. Please contact support.';
+  END IF;
+
+  IF v_current_balance < p_amount THEN
+    RAISE EXCEPTION 'Insufficient wallet balance. Current balance: %, Required: %',
+      v_current_balance, p_amount;
+  END IF;
+
+  IF v_spending_limits_enabled THEN
+    IF v_max_transaction_amount IS NOT NULL AND p_amount > v_max_transaction_amount THEN
+      RAISE EXCEPTION 'Transaction amount (%) exceeds maximum allowed (%)',
+        p_amount, v_max_transaction_amount;
+    END IF;
+
+    IF v_max_daily_spend IS NOT NULL THEN
+      SELECT COALESCE(SUM(ABS(amount)), 0) INTO v_daily_spend
+      FROM wallet_transactions
+      WHERE business_account_id = p_business_account_id
+        AND amount < 0
+        AND created_at >= v_day_start
+        AND created_at < v_day_start + INTERVAL '1 day';
+
+      IF (v_daily_spend + p_amount) > v_max_daily_spend THEN
+        RAISE EXCEPTION 'Daily spending limit exceeded. Daily spend: %, Limit: %, Attempted: %',
+          v_daily_spend, v_max_daily_spend, p_amount;
+      END IF;
+    END IF;
+
+    IF v_max_monthly_spend IS NOT NULL THEN
+      SELECT COALESCE(SUM(ABS(amount)), 0) INTO v_monthly_spend
+      FROM wallet_transactions
+      WHERE business_account_id = p_business_account_id
+        AND amount < 0
+        AND created_at >= v_month_start
+        AND created_at < v_month_start + INTERVAL '1 month';
+
+      IF (v_monthly_spend + p_amount) > v_max_monthly_spend THEN
+        RAISE EXCEPTION 'Monthly spending limit exceeded. Monthly spend: %, Limit: %, Attempted: %',
+          v_monthly_spend, v_max_monthly_spend, p_amount;
+      END IF;
+    END IF;
+  END IF;
+
+  v_new_balance := v_current_balance - p_amount;
+
+  UPDATE business_accounts
+  SET wallet_balance = v_new_balance, updated_at = NOW()
+  WHERE id = p_business_account_id;
+
+  INSERT INTO wallet_transactions (
+    business_account_id, transaction_type, amount, currency, description,
+    balance_after, reference_id, metadata, created_by
+  ) VALUES (
+    p_business_account_id, 'booking_deduction', -p_amount, p_currency, p_description,
+    v_new_balance, p_booking_id,
+    jsonb_build_object('booking_id', p_booking_id, 'deducted_at', NOW()),
+    'system'
+  )
+  RETURNING id INTO v_transaction_id;
+
+  RETURN json_build_object(
+    'success', true,
+    'transaction_id', v_transaction_id,
+    'previous_balance', v_current_balance,
+    'new_balance', v_new_balance,
+    'amount_deducted', p_amount
+  );
+
+EXCEPTION
+  WHEN OTHERS THEN
+    RAISE EXCEPTION 'Failed to deduct from wallet: %', SQLERRM;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.freeze_business_wallet(p_business_account_id uuid, p_admin_user_id uuid, p_reason text)
+ RETURNS json
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_current_balance DECIMAL(12, 2);
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM profiles WHERE auth_user_id = p_admin_user_id AND user_role = 'admin') THEN
+    RAISE EXCEPTION 'User is not authorized to perform this action';
+  END IF;
+
+  SELECT wallet_balance INTO v_current_balance FROM business_accounts WHERE id = p_business_account_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Business account not found';
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM business_accounts WHERE id = p_business_account_id AND wallet_frozen = TRUE) THEN
+    RAISE EXCEPTION 'Wallet is already frozen';
+  END IF;
+
+  UPDATE business_accounts
+  SET wallet_frozen = TRUE, wallet_frozen_at = NOW(), wallet_frozen_by = p_admin_user_id,
+      wallet_frozen_reason = p_reason, updated_at = NOW()
+  WHERE id = p_business_account_id;
+
+  INSERT INTO admin_wallet_audit_log (
+    business_account_id, admin_user_id, action_type, reason, previous_balance, new_balance, metadata
+  ) VALUES (
+    p_business_account_id, p_admin_user_id, 'freeze_wallet', p_reason,
+    v_current_balance, v_current_balance, jsonb_build_object('frozen_at', NOW())
+  );
+
+  RETURN json_build_object('success', true, 'message', 'Wallet frozen successfully', 'frozen_at', NOW());
+
+EXCEPTION
+  WHEN OTHERS THEN
+    RAISE EXCEPTION 'Failed to freeze wallet: %', SQLERRM;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.unfreeze_business_wallet(p_business_account_id uuid, p_admin_user_id uuid, p_reason text)
+ RETURNS json
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_current_balance DECIMAL(12, 2);
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM profiles WHERE auth_user_id = p_admin_user_id AND user_role = 'admin') THEN
+    RAISE EXCEPTION 'User is not authorized to perform this action';
+  END IF;
+
+  SELECT wallet_balance INTO v_current_balance FROM business_accounts WHERE id = p_business_account_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Business account not found';
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM business_accounts WHERE id = p_business_account_id AND wallet_frozen = TRUE) THEN
+    RAISE EXCEPTION 'Wallet is not frozen';
+  END IF;
+
+  UPDATE business_accounts
+  SET wallet_frozen = FALSE, wallet_frozen_at = NULL, wallet_frozen_by = NULL,
+      wallet_frozen_reason = NULL, updated_at = NOW()
+  WHERE id = p_business_account_id;
+
+  INSERT INTO admin_wallet_audit_log (
+    business_account_id, admin_user_id, action_type, reason, previous_balance, new_balance, metadata
+  ) VALUES (
+    p_business_account_id, p_admin_user_id, 'unfreeze_wallet', p_reason,
+    v_current_balance, v_current_balance, jsonb_build_object('unfrozen_at', NOW())
+  );
+
+  RETURN json_build_object('success', true, 'message', 'Wallet unfrozen successfully', 'unfrozen_at', NOW());
+
+EXCEPTION
+  WHEN OTHERS THEN
+    RAISE EXCEPTION 'Failed to unfreeze wallet: %', SQLERRM;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.set_spending_limits(p_business_account_id uuid, p_admin_user_id uuid, p_max_transaction_amount numeric DEFAULT NULL::numeric, p_max_daily_spend numeric DEFAULT NULL::numeric, p_max_monthly_spend numeric DEFAULT NULL::numeric, p_enabled boolean DEFAULT true, p_reason text DEFAULT 'Updated spending limits'::text)
+ RETURNS json
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_current_balance DECIMAL(12, 2);
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM profiles WHERE auth_user_id = p_admin_user_id AND user_role = 'admin') THEN
+    RAISE EXCEPTION 'User is not authorized to perform this action';
+  END IF;
+
+  SELECT wallet_balance INTO v_current_balance FROM business_accounts WHERE id = p_business_account_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Business account not found';
+  END IF;
+
+  IF (p_max_transaction_amount IS NOT NULL AND p_max_transaction_amount <= 0) OR
+     (p_max_daily_spend IS NOT NULL AND p_max_daily_spend <= 0) OR
+     (p_max_monthly_spend IS NOT NULL AND p_max_monthly_spend <= 0) THEN
+    RAISE EXCEPTION 'Spending limits must be positive values';
+  END IF;
+
+  UPDATE business_accounts
+  SET max_transaction_amount = p_max_transaction_amount, max_daily_spend = p_max_daily_spend,
+      max_monthly_spend = p_max_monthly_spend, spending_limits_enabled = p_enabled, updated_at = NOW()
+  WHERE id = p_business_account_id;
+
+  INSERT INTO admin_wallet_audit_log (
+    business_account_id, admin_user_id, action_type, reason, previous_balance, new_balance, metadata
+  ) VALUES (
+    p_business_account_id, p_admin_user_id,
+    CASE WHEN p_enabled THEN 'set_spending_limits' ELSE 'remove_spending_limits' END,
+    p_reason, v_current_balance, v_current_balance,
+    jsonb_build_object('max_transaction_amount', p_max_transaction_amount, 'max_daily_spend', p_max_daily_spend,
+                       'max_monthly_spend', p_max_monthly_spend, 'enabled', p_enabled)
+  );
+
+  RETURN json_build_object(
+    'success', true,
+    'message', 'Spending limits updated successfully',
+    'limits', jsonb_build_object('max_transaction_amount', p_max_transaction_amount, 'max_daily_spend', p_max_daily_spend,
+                                 'max_monthly_spend', p_max_monthly_spend, 'enabled', p_enabled)
+  );
+
+EXCEPTION
+  WHEN OTHERS THEN
+    RAISE EXCEPTION 'Failed to set spending limits: %', SQLERRM;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.freeze_business_wallet(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.unfreeze_business_wallet(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.set_spending_limits(uuid, uuid, numeric, numeric, numeric, boolean, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.freeze_business_wallet(uuid, uuid, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.unfreeze_business_wallet(uuid, uuid, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.set_spending_limits(uuid, uuid, numeric, numeric, numeric, boolean, text) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.log_business_account_settings_change()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  a RECORD;
+  v_changes jsonb;
+BEGIN
+  SELECT * INTO a FROM resolve_business_actor(NEW.id);
+
+  v_changes := '{}'::jsonb;
+  IF NEW.business_name IS DISTINCT FROM OLD.business_name THEN
+    v_changes := v_changes || jsonb_build_object('business_name',
+      jsonb_build_object('from', OLD.business_name, 'to', NEW.business_name)); END IF;
+  IF NEW.business_email IS DISTINCT FROM OLD.business_email THEN
+    v_changes := v_changes || jsonb_build_object('business_email',
+      jsonb_build_object('from', OLD.business_email, 'to', NEW.business_email)); END IF;
+  IF NEW.business_phone IS DISTINCT FROM OLD.business_phone THEN
+    v_changes := v_changes || jsonb_build_object('business_phone',
+      jsonb_build_object('from', OLD.business_phone, 'to', NEW.business_phone)); END IF;
+  IF NEW.contact_person_name IS DISTINCT FROM OLD.contact_person_name THEN
+    v_changes := v_changes || jsonb_build_object('contact_person_name',
+      jsonb_build_object('from', OLD.contact_person_name, 'to', NEW.contact_person_name)); END IF;
+  IF NEW.address IS DISTINCT FROM OLD.address THEN
+    v_changes := v_changes || jsonb_build_object('address',
+      jsonb_build_object('from', OLD.address, 'to', NEW.address)); END IF;
+  IF NEW.city IS DISTINCT FROM OLD.city THEN
+    v_changes := v_changes || jsonb_build_object('city',
+      jsonb_build_object('from', OLD.city, 'to', NEW.city)); END IF;
+  IF NEW.country_code IS DISTINCT FROM OLD.country_code THEN
+    v_changes := v_changes || jsonb_build_object('country_code',
+      jsonb_build_object('from', OLD.country_code, 'to', NEW.country_code)); END IF;
+
+  IF v_changes <> '{}'::jsonb THEN
+    PERFORM log_business_activity(
+      p_business_account_id => NEW.id, p_action => 'settings.company_profile_updated',
+      p_category => 'settings', p_actor_type => a.actor_type, p_actor_name => a.actor_name,
+      p_actor_auth_user_id => a.actor_auth_user_id,
+      p_actor_business_user_id => a.actor_business_user_id, p_actor_role => a.actor_role,
+      p_severity => 'info', p_entity_type => 'setting', p_entity_id => NEW.id,
+      p_entity_label => NEW.business_name, p_changes => v_changes);
+  END IF;
+
+  IF NEW.brand_name IS DISTINCT FROM OLD.brand_name THEN
+    PERFORM log_business_activity(
+      p_business_account_id => NEW.id, p_action => 'settings.brand_name_changed',
+      p_category => 'settings', p_actor_type => a.actor_type, p_actor_name => a.actor_name,
+      p_actor_auth_user_id => a.actor_auth_user_id,
+      p_actor_business_user_id => a.actor_business_user_id, p_actor_role => a.actor_role,
+      p_severity => 'info', p_entity_type => 'setting', p_entity_id => NEW.id,
+      p_changes => jsonb_build_object('brand_name',
+        jsonb_build_object('from', OLD.brand_name, 'to', NEW.brand_name)));
+  END IF;
+
+  IF NEW.theme_config IS DISTINCT FROM OLD.theme_config THEN
+    PERFORM log_business_activity(
+      p_business_account_id => NEW.id, p_action => 'settings.theme_colors_changed',
+      p_category => 'settings', p_actor_type => a.actor_type, p_actor_name => a.actor_name,
+      p_actor_auth_user_id => a.actor_auth_user_id,
+      p_actor_business_user_id => a.actor_business_user_id, p_actor_role => a.actor_role,
+      p_severity => 'info', p_entity_type => 'setting', p_entity_id => NEW.id,
+      p_changes => jsonb_build_object('theme_config',
+        jsonb_build_object('from', OLD.theme_config, 'to', NEW.theme_config)));
+  END IF;
+
+  IF NEW.quotation_number_prefix IS DISTINCT FROM OLD.quotation_number_prefix THEN
+    PERFORM log_business_activity(
+      p_business_account_id => NEW.id, p_action => 'settings.quotation_prefix_changed',
+      p_category => 'settings', p_actor_type => a.actor_type, p_actor_name => a.actor_name,
+      p_actor_auth_user_id => a.actor_auth_user_id,
+      p_actor_business_user_id => a.actor_business_user_id, p_actor_role => a.actor_role,
+      p_severity => 'important', p_entity_type => 'setting', p_entity_id => NEW.id,
+      p_changes => jsonb_build_object('quotation_number_prefix',
+        jsonb_build_object('from', OLD.quotation_number_prefix, 'to', NEW.quotation_number_prefix)));
+  END IF;
+
+  v_changes := '{}'::jsonb;
+  IF NEW.preferred_currency IS DISTINCT FROM OLD.preferred_currency THEN
+    v_changes := v_changes || jsonb_build_object('preferred_currency',
+      jsonb_build_object('from', OLD.preferred_currency, 'to', NEW.preferred_currency)); END IF;
+  IF NEW.payment_element_enabled IS DISTINCT FROM OLD.payment_element_enabled THEN
+    v_changes := v_changes || jsonb_build_object('payment_element_enabled',
+      jsonb_build_object('from', OLD.payment_element_enabled, 'to', NEW.payment_element_enabled)); END IF;
+  IF NEW.save_payment_methods IS DISTINCT FROM OLD.save_payment_methods THEN
+    v_changes := v_changes || jsonb_build_object('save_payment_methods',
+      jsonb_build_object('from', OLD.save_payment_methods, 'to', NEW.save_payment_methods)); END IF;
+
+  IF v_changes <> '{}'::jsonb THEN
+    PERFORM log_business_activity(
+      p_business_account_id => NEW.id, p_action => 'settings.payment_settings_updated',
+      p_category => 'settings', p_actor_type => a.actor_type, p_actor_name => a.actor_name,
+      p_actor_auth_user_id => a.actor_auth_user_id,
+      p_actor_business_user_id => a.actor_business_user_id, p_actor_role => a.actor_role,
+      p_severity => 'important', p_entity_type => 'setting', p_entity_id => NEW.id,
+      p_changes => v_changes);
+  END IF;
+
+  IF NEW.notification_preferences IS DISTINCT FROM OLD.notification_preferences THEN
+    PERFORM log_business_activity(
+      p_business_account_id => NEW.id, p_action => 'settings.wallet_alerts_updated',
+      p_category => 'settings', p_actor_type => a.actor_type, p_actor_name => a.actor_name,
+      p_actor_auth_user_id => a.actor_auth_user_id,
+      p_actor_business_user_id => a.actor_business_user_id, p_actor_role => a.actor_role,
+      p_severity => 'info', p_entity_type => 'setting', p_entity_id => NEW.id,
+      p_changes => jsonb_build_object('notification_preferences',
+        jsonb_build_object('from', OLD.notification_preferences, 'to', NEW.notification_preferences)));
+  END IF;
+
+  IF NEW.custom_domain IS DISTINCT FROM OLD.custom_domain THEN
+    PERFORM log_business_activity(
+      p_business_account_id => NEW.id,
+      p_action => CASE WHEN NEW.custom_domain IS NULL
+                    THEN 'settings.domain_removed' ELSE 'settings.domain_added' END,
+      p_category => 'settings', p_actor_type => a.actor_type, p_actor_name => a.actor_name,
+      p_actor_auth_user_id => a.actor_auth_user_id,
+      p_actor_business_user_id => a.actor_business_user_id, p_actor_role => a.actor_role,
+      p_severity => 'important', p_entity_type => 'domain', p_entity_id => NEW.id,
+      p_entity_label => COALESCE(NEW.custom_domain, OLD.custom_domain),
+      p_changes => jsonb_build_object('custom_domain',
+        jsonb_build_object('from', OLD.custom_domain, 'to', NEW.custom_domain)),
+      p_metadata => jsonb_strip_nulls(jsonb_build_object(
+        'domain', COALESCE(NEW.custom_domain, OLD.custom_domain),
+        'was_verified', OLD.custom_domain_verified)));
+  END IF;
+
+  IF NEW.subdomain IS DISTINCT FROM OLD.subdomain THEN
+    PERFORM log_business_activity(
+      p_business_account_id => NEW.id, p_action => 'settings.subdomain_changed',
+      p_category => 'settings', p_actor_type => a.actor_type, p_actor_name => a.actor_name,
+      p_actor_auth_user_id => a.actor_auth_user_id,
+      p_actor_business_user_id => a.actor_business_user_id, p_actor_role => a.actor_role,
+      -- Every link using the old address stops working.
+      p_severity => 'critical', p_entity_type => 'domain', p_entity_id => NEW.id,
+      p_entity_label => NEW.subdomain,
+      p_changes => jsonb_build_object('subdomain',
+        jsonb_build_object('from', OLD.subdomain, 'to', NEW.subdomain)));
+  END IF;
+
+  IF NEW.wallet_frozen IS DISTINCT FROM OLD.wallet_frozen THEN
+    PERFORM log_business_activity(
+      p_business_account_id => NEW.id,
+      p_action => CASE WHEN NEW.wallet_frozen THEN 'wallet.frozen' ELSE 'wallet.unfrozen' END,
+      p_category => 'wallet', p_actor_type => 'admin', p_actor_name => 'Platform admin',
+      p_severity => 'critical', p_entity_type => 'wallet', p_entity_id => NEW.id,
+      p_metadata => jsonb_strip_nulls(jsonb_build_object(
+        'balance_at_freeze', NEW.wallet_balance,
+        'reason_public', NEW.wallet_frozen_reason)));
+  END IF;
+
+  v_changes := '{}'::jsonb;
+  IF NEW.max_transaction_amount IS DISTINCT FROM OLD.max_transaction_amount THEN
+    v_changes := v_changes || jsonb_build_object('max_transaction_amount',
+      jsonb_build_object('from', OLD.max_transaction_amount, 'to', NEW.max_transaction_amount)); END IF;
+  IF NEW.max_daily_spend IS DISTINCT FROM OLD.max_daily_spend THEN
+    v_changes := v_changes || jsonb_build_object('max_daily_spend',
+      jsonb_build_object('from', OLD.max_daily_spend, 'to', NEW.max_daily_spend)); END IF;
+  IF NEW.max_monthly_spend IS DISTINCT FROM OLD.max_monthly_spend THEN
+    v_changes := v_changes || jsonb_build_object('max_monthly_spend',
+      jsonb_build_object('from', OLD.max_monthly_spend, 'to', NEW.max_monthly_spend)); END IF;
+  IF NEW.spending_limits_enabled IS DISTINCT FROM OLD.spending_limits_enabled THEN
+    v_changes := v_changes || jsonb_build_object('spending_limits_enabled',
+      jsonb_build_object('from', OLD.spending_limits_enabled, 'to', NEW.spending_limits_enabled)); END IF;
+
+  IF v_changes <> '{}'::jsonb THEN
+    PERFORM log_business_activity(
+      p_business_account_id => NEW.id,
+      p_action => CASE WHEN COALESCE(NEW.spending_limits_enabled, false)
+                    THEN 'wallet.spending_limit_set' ELSE 'wallet.spending_limit_removed' END,
+      p_category => 'wallet', p_actor_type => 'admin', p_actor_name => 'Platform admin',
+      p_severity => 'important', p_entity_type => 'wallet', p_entity_id => NEW.id,
+      p_changes => v_changes);
+  END IF;
+
+  RETURN NEW;
+
+EXCEPTION WHEN OTHERS THEN
+  RAISE WARNING 'account settings activity log failed: %', SQLERRM;
+  RETURN NEW;
+END;
+$function$;
