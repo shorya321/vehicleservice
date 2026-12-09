@@ -1,0 +1,40 @@
+-- UNDO for 20261209090558_business_booking_number_counter.
+-- Restores the COUNT(*)+1 generator. Warning: the old generator collides after any
+-- of the day's business bookings is trashed (every booking then fails until midnight).
+
+CREATE OR REPLACE FUNCTION public.set_booking_number()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path TO 'public'
+AS $function$
+BEGIN
+  IF NEW.booking_number IS NULL THEN
+    NEW.booking_number := generate_booking_number();
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.generate_booking_number()
+RETURNS text
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path TO 'public'
+AS $function$
+DECLARE
+  new_number TEXT;
+  counter INTEGER;
+BEGIN
+  SELECT COUNT(*) + 1 INTO counter
+  FROM business_bookings
+  WHERE DATE(created_at) = CURRENT_DATE;
+
+  new_number := 'B2B-' || TO_CHAR(NOW(), 'YYYYMMDD') || '-' || LPAD(counter::TEXT, 4, '0');
+  RETURN new_number;
+END;
+$function$;
+
+GRANT EXECUTE ON FUNCTION public.generate_booking_number() TO PUBLIC;
+
+DROP FUNCTION IF EXISTS public.next_business_booking_number(timestamptz);
+DROP TABLE IF EXISTS public.business_booking_number_counters;

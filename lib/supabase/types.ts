@@ -1252,6 +1252,21 @@ export type Database = {
           },
         ]
       }
+      business_booking_number_counters: {
+        Row: {
+          day: string
+          last_value: number
+        }
+        Insert: {
+          day: string
+          last_value: number
+        }
+        Update: {
+          day?: string
+          last_value?: number
+        }
+        Relationships: []
+      }
       business_booking_addons: {
         Row: {
           addon_id: string
@@ -4794,6 +4809,10 @@ export type Database = {
       mark_notification_read: {
         Args: { p_notification_id: string }
         Returns: undefined
+      }
+      next_business_booking_number: {
+        Args: { p_at?: string }
+        Returns: string
       }
       prune_notifications: {
         Args: {
