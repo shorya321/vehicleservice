@@ -6,6 +6,7 @@ import {
   getVehicleImageUrlsForUsers,
   removeVehicleImages,
 } from "@/lib/vehicles/server-storage"
+import { getOwnedAvatars, removeOwnedAvatars } from "@/lib/storage/avatar-cleanup"
 import { revalidatePath } from "next/cache"
 import { logUserActivity } from "./user-activity.actions"
 import {
@@ -51,6 +52,8 @@ export async function bulkDeleteUsers(
     // auth.users -> profiles -> vendor_applications -> vehicles, destroying the
     // only record of the image URLs.
     const imageUrlsByUser = await getVehicleImageUrlsForUsers(deletableIds)
+    // Profile photos, for the same reason: the cascade removes the profile rows.
+    const avatars = await getOwnedAvatars(supabaseAdmin, deletableIds)
     const deletedIds: string[] = []
     const failed: { id: string; reason: string }[] = []
 
@@ -96,6 +99,7 @@ export async function bulkDeleteUsers(
 
     // Only for users actually deleted, so a failed delete leaves its images intact.
     await removeVehicleImages(deletedIds.flatMap((userId) => imageUrlsByUser.get(userId) ?? []))
+    await removeOwnedAvatars(supabaseAdmin, avatars.filter((avatar) => deletedIds.includes(avatar.userId)))
 
     revalidatePath('/admin/users')
 

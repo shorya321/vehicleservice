@@ -15,6 +15,7 @@ import {
 } from '@/lib/business/admin/account-status';
 import { requireAdminAction } from '@/lib/auth/admin-action';
 import { dbRefusalMessage } from '@/lib/admin/actions/db-refusal';
+import { getOwnedAvatars, removeOwnedAvatars, type OwnedAvatar } from '@/lib/storage/avatar-cleanup';
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -289,6 +290,9 @@ async function deleteBusiness(businessId: string) {
     }
 
     const authUserIds = (businessUsers ?? []).map((u) => u.auth_user_id);
+    // Their profile photos, read now: deleting a login cascades away the profile row
+    // that names its photo.
+    const avatars = await getOwnedAvatars(supabaseAdmin, authUserIds);
 
     // Database first, in one transaction: unlink converted quotation items and
     // delete the account. Anything outside the database is removed only once this
@@ -309,7 +313,7 @@ async function deleteBusiness(businessId: string) {
       };
     }
 
-    await removeOutsideRecords(business, authUserIds);
+    await removeOutsideRecords(business, authUserIds, avatars);
 
     revalidatePath('/admin/businesses');
     return { success: true };
@@ -331,7 +335,11 @@ interface DeletedBusiness {
  * a failure here cannot be undone or retried from the screen: each one is logged with
  * the id needed to finish it by hand.
  */
-async function removeOutsideRecords(business: DeletedBusiness, authUserIds: string[]): Promise<void> {
+async function removeOutsideRecords(
+  business: DeletedBusiness,
+  authUserIds: string[],
+  avatars: OwnedAvatar[]
+): Promise<void> {
   if (business.custom_domain && business.custom_domain_verified && isVercelConfigured()) {
     try {
       const result = await removeDomainFromVercel(business.custom_domain);
@@ -357,13 +365,19 @@ async function removeOutsideRecords(business: DeletedBusiness, authUserIds: stri
     }
   }
 
+  const deletedLogins: string[] = [];
   for (const authUserId of authUserIds) {
     // deleteUser returns its error rather than throwing it.
     const { error } = await supabaseAdmin.auth.admin.deleteUser(authUserId);
     if (error) {
       console.error(`[admin] deleteBusiness ${business.id}: login ${authUserId} not deleted:`, error);
+    } else {
+      deletedLogins.push(authUserId);
     }
   }
+
+  // Only for logins actually deleted: a login left behind still shows its photo.
+  await removeOwnedAvatars(supabaseAdmin, avatars.filter((avatar) => deletedLogins.includes(avatar.userId)));
 }
 
 export async function bulkDeleteBusinessesAction(businessIds: string[]) {

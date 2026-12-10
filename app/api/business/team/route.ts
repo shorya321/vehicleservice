@@ -16,6 +16,7 @@ import {
   parseRequestBody,
 } from '@/lib/business/api-utils';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { getOwnedAvatars, removeOwnedAvatars } from '@/lib/storage/avatar-cleanup';
 import { activityLogger } from '@/lib/business/activity/log';
 import { resolveTeamRoster } from '@/lib/business/team-identity';
 import {
@@ -334,12 +335,17 @@ export const DELETE = requireBusinessOwner(async (request: Request, user) => {
     );
   }
 
+  // Read before the delete: it cascades away the profile row that names the photo.
+  const avatars = await getOwnedAvatars(adminClient, [target.auth_user_id]);
+
   const { error: deleteError } = await adminClient.auth.admin.deleteUser(target.auth_user_id);
 
   if (deleteError) {
     console.error('Failed to delete staff auth user:', deleteError);
     return apiError('Failed to remove the team member', 500);
   }
+
+  await removeOwnedAvatars(adminClient, avatars);
 
   // The auth user, the profile and the membership are all gone by now. This row
   // is the only remaining evidence that this person ever existed, so it carries

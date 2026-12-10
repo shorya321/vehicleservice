@@ -7,6 +7,7 @@ import {
   getVehicleImageUrlsForUsers,
   removeVehicleImages,
 } from "@/lib/vehicles/server-storage"
+import { getOwnedAvatars, removeOwnedAvatars } from "@/lib/storage/avatar-cleanup"
 import { revalidatePath } from "next/cache"
 import { BUSINESS_CHECK_FAILED, DELETION_CHECK_FAILED } from "./delete-messages"
 
@@ -419,6 +420,8 @@ export async function deleteUser(id: string) {
     // auth.users -> profiles -> vendor_applications -> vehicles, destroying the
     // only record of the image URLs.
     const imageUrls = (await getVehicleImageUrlsForUsers([id])).get(id) ?? []
+    // The profile photo, for the same reason: the cascade removes the profile row.
+    const avatars = await getOwnedAvatars(adminClient, [id])
 
     // Delete from auth (cascade will delete profile)
     const { error } = await adminClient.auth.admin.deleteUser(id)
@@ -440,6 +443,7 @@ export async function deleteUser(id: string) {
 
     // Only after the user is gone, so a failed delete never destroys live images.
     await removeVehicleImages(imageUrls)
+    await removeOwnedAvatars(adminClient, avatars)
 
     revalidatePath('/admin/users')
 
