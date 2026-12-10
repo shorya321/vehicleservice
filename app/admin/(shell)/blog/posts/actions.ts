@@ -6,6 +6,7 @@ import { requireAdmin } from '@/lib/auth/actions'
 import { revalidatePath, updateTag } from 'next/cache'
 import { uploadBlogImage } from './actions/upload'
 import { deleteAdminImageByUrl } from '@/lib/storage/admin-image'
+import { removeUnusedBlogImages } from '@/lib/blog/image-cleanup'
 import { blogFaqsSchema, blogSectionsSchema, cleanFaqs, sectionsToHtml, type BlogSection } from '@/lib/blog/sections'
 import { normaliseImageAlt } from '@/lib/blog/image-alt'
 
@@ -403,15 +404,18 @@ export async function deleteBlogPost(id: string): Promise<AdminActionResult<{ su
     await requireAdmin()
     const supabase = await createClient()
 
-    const { error } = await supabase
+    const { data: deleted, error } = await supabase
       .from('blog_posts')
       .delete()
       .eq('id', id)
+      .select('featured_image_url')
 
     if (error) {
       console.error('[Blog] Error deleting post:', error)
       throw new AdminActionError('Could not delete the post. Please try again.')
     }
+
+    await removeUnusedBlogImages((deleted ?? []).map((row) => row.featured_image_url))
 
     revalidatePath('/admin/blog/posts')
     updateTag('blog-posts')
@@ -481,15 +485,18 @@ export async function bulkDeleteBlogPosts(ids: string[]): Promise<AdminActionRes
     // Delete tag associations first
     await supabase.from('blog_post_tags').delete().in('post_id', ids)
 
-    const { error } = await supabase
+    const { data: deleted, error } = await supabase
       .from('blog_posts')
       .delete()
       .in('id', ids)
+      .select('featured_image_url')
 
     if (error) {
       console.error('[Blog] Error bulk deleting posts:', error)
       throw new AdminActionError('Could not delete these posts. Please try again.')
     }
+
+    await removeUnusedBlogImages((deleted ?? []).map((row) => row.featured_image_url))
 
     revalidatePath('/admin/blog/posts')
     updateTag('blog-posts')

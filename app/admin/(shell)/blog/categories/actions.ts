@@ -6,6 +6,7 @@ import { requireAdmin } from '@/lib/auth/actions'
 import { revalidatePath, updateTag } from 'next/cache'
 import { uploadBlogImage } from '../posts/actions/upload'
 import { deleteAdminImageByUrl } from '@/lib/storage/admin-image'
+import { removeUnusedBlogImages } from '@/lib/blog/image-cleanup'
 import { normaliseImageAlt } from '@/lib/blog/image-alt'
 
 export interface BlogCategoryFilters {
@@ -271,15 +272,18 @@ export async function deleteBlogCategory(id: string): Promise<DeleteBlogCategory
     }
   }
 
-  const { error } = await supabase
+  const { data: deleted, error } = await supabase
     .from('blog_categories')
     .delete()
     .eq('id', id)
+    .select('image_url')
 
   if (error) {
     console.error('[Blog] Error deleting category:', error)
     return { error: 'Failed to delete category.' }
   }
+
+  await removeUnusedBlogImages((deleted ?? []).map((row) => row.image_url))
 
   revalidatePath('/admin/blog/categories')
   updateTag('blog-categories')
@@ -335,15 +339,18 @@ export async function bulkDeleteBlogCategories(ids: string[]): Promise<DeleteBlo
     }
   }
 
-  const { error } = await supabase
+  const { data: deleted, error } = await supabase
     .from('blog_categories')
     .delete()
     .in('id', ids)
+    .select('image_url')
 
   if (error) {
     console.error('[Blog] Error bulk deleting categories:', error)
     return { error: 'Failed to delete categories.' }
   }
+
+  await removeUnusedBlogImages((deleted ?? []).map((row) => row.image_url))
 
   revalidatePath('/admin/blog/categories')
   updateTag('blog-categories')

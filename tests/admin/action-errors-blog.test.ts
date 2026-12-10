@@ -15,6 +15,8 @@ const uploads: string[] = []
 function respond(q: FakeQuery): { data: unknown; error: unknown } {
   if (q.op === 'select') return { data: { id: 'post-1', status: 'draft', published_at: null, featured_image_url: null, image_url: null }, error: null }
   if (writeError && q.table !== 'blog_post_tags') return { data: null, error: writeError }
+  // A delete followed by .select() returns the removed rows as a list, as PostgREST does.
+  if (q.op === 'delete') return { data: [], error: null }
   return { data: { id: 'post-1' }, error: null }
 }
 
