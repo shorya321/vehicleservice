@@ -17,8 +17,10 @@ import { assertHoldCoversBooking, defaultHoldHours, minimumHoldHours, parseDurat
 import {
   currentAssignmentSelection,
   openingHoldHours,
+  replacedDriverId,
   sendsAssignmentNotices,
 } from '@/lib/vendor/bookings/change-assignment'
+import { notifyReplacedDriver } from '@/lib/vendor/bookings/replaced-driver-notice'
 import {
   findResourceConflicts,
   getBusyResourceWindows,
@@ -667,6 +669,7 @@ async function acceptAndAssignResourcesBody(
   // nothing about the vehicle (vendor audit follow-up #2).
   const firstAcceptance = assignment.status === 'pending' || !assignment.accepted_at
   const notifyPeople = sendsAssignmentNotices(assignment, driverId)
+  const removedDriverId = replacedDriverId(assignment, driverId)
 
   // Vendors can only read booking_assignments under RLS, so this writes with the service
   // role. It stays scoped to this vendor's row, and to a status that is still open, so a
@@ -859,6 +862,15 @@ async function acceptAndAssignResourcesBody(
       'Failed to send customer driver-assignment email (non-critical):',
       customerEmailError
     )
+  }
+
+  // The driver taken off the trip is told too, or they may still turn up. Never throws.
+  if (removedDriverId) {
+    await notifyReplacedDriver(adminClient, {
+      vendorId: vendorApp.id,
+      driverId: removedDriverId,
+      trip: booking,
+    })
   }
 
   // Revalidate paths - don't let cache revalidation failures block the response

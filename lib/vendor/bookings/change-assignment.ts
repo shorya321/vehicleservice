@@ -68,3 +68,16 @@ export function sendsAssignmentNotices(
 ): boolean {
   return previous.status === 'pending' || previous.driver_id !== nextDriverId
 }
+
+/**
+ * The driver a save takes off an accepted trip, who must be told they are no longer on it.
+ * Null on a first accept (nobody was on the trip), when the same driver is saved again, and
+ * when the trip had no driver left (a deleted driver's id is cleared by the database).
+ */
+export function replacedDriverId(
+  previous: { status: string; driver_id: string | null },
+  nextDriverId: string
+): string | null {
+  if (previous.status !== 'accepted' || !previous.driver_id) return null
+  return previous.driver_id === nextDriverId ? null : previous.driver_id
+}
