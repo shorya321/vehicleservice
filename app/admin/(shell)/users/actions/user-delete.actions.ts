@@ -8,6 +8,7 @@ import {
   removeVehicleImages,
 } from "@/lib/vehicles/server-storage"
 import { getOwnedAvatars, removeOwnedAvatars } from "@/lib/storage/avatar-cleanup"
+import { removeDeletedBusinessFiles } from "@/lib/storage/business-files-cleanup"
 import { revalidatePath } from "next/cache"
 import { BUSINESS_CHECK_FAILED, DELETION_CHECK_FAILED } from "./delete-messages"
 
@@ -240,6 +241,9 @@ export async function cleanupBusinessData(
     // The detail is in the log above; database text never reaches the admin.
     return { error: "Could not delete this user's business account. Please try again." }
   }
+
+  // The business is gone, so its uploaded logo and favicon belong to nobody.
+  await removeDeletedBusinessFiles(adminClient, businessUser.business_account_id)
 
   return {}
 }

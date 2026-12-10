@@ -16,6 +16,7 @@ import {
 import { requireAdminAction } from '@/lib/auth/admin-action';
 import { dbRefusalMessage } from '@/lib/admin/actions/db-refusal';
 import { getOwnedAvatars, removeOwnedAvatars, type OwnedAvatar } from '@/lib/storage/avatar-cleanup';
+import { removeDeletedBusinessFiles } from '@/lib/storage/business-files-cleanup';
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -378,6 +379,9 @@ async function removeOutsideRecords(
 
   // Only for logins actually deleted: a login left behind still shows its photo.
   await removeOwnedAvatars(supabaseAdmin, avatars.filter((avatar) => deletedLogins.includes(avatar.userId)));
+
+  // Its uploaded logo and favicon, in the business's own folder.
+  await removeDeletedBusinessFiles(supabaseAdmin, business.id);
 }
 
 export async function bulkDeleteBusinessesAction(businessIds: string[]) {
