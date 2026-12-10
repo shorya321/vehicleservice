@@ -61,9 +61,11 @@ export async function signVehicleImageUpload(
  * vehicle images": an admin, or the owner of an approved application whose id
  * is the folder being written to.
  *
- * `user_id` is checked explicitly rather than leaning on RLS, because the
- * "Public can view approved vendors" policy lets any authenticated user read
- * any approved application row.
+ * `user_id` is checked here as well as by RLS, because the storage policy
+ * checks `va.user_id = auth.uid()` itself. Keeping the same condition means
+ * this answer stays the same as the policy's even if the read policies on
+ * `vendor_applications` change again. Today they allow a user's own rows and
+ * admins (the public read of approved rows was dropped on 2026-12-04).
  */
 async function canWriteVehicleImages(
   supabase: Awaited<ReturnType<typeof createClient>>,
