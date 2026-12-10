@@ -1,5 +1,6 @@
 "use client"
 
+import * as React from "react"
 import { useState } from "react"
 import { Vehicle, VehicleType } from "@/lib/types/vehicle"
 import { VehicleCategory } from "@/lib/types/vehicle-category"
@@ -184,6 +185,7 @@ export function AdminVehicleTable({
                       src={vehicle.primary_image_url}
                       alt={`${vehicle.make} ${vehicle.model}`}
                       fill
+                      sizes="64px"
                       className="object-cover"
                     />
                   ) : (
