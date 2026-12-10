@@ -156,7 +156,8 @@ export function formatTransactionAmount(
   amount: number,
   currency: string = 'AED'
 ): string {
-  const sign = amount >= 0 ? '+' : '';
+  // A debit carries its own minus from Intl; zero gets no sign.
+  const sign = amount > 0 ? '+' : '';
   return sign + formatCurrency(amount, currency);
 }
 

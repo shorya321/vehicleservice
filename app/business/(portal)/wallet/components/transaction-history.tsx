@@ -8,6 +8,7 @@
  * SCOPE: Business module ONLY
  */
 
+import * as React from 'react';
 import { toBookingTz } from '@/lib/business/utils/timezone'
 import { motion } from 'motion/react';
 import { ArrowDown, ArrowUp, Receipt, RefreshCw, Settings } from 'lucide-react';
@@ -147,7 +148,7 @@ export function TransactionHistory({ transactions }: TransactionHistoryProps) {
               isCredit ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'
             )}
           >
-            {isCredit ? '+' : ''}{formatTransactionAmount(transaction.amount)}
+            {formatTransactionAmount(transaction.amount)}
           </p>
           <p className="text-xs text-muted-foreground tabular-nums">
             {formatCurrency(transaction.balance_after)}
