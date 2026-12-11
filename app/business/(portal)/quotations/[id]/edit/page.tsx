@@ -17,6 +17,7 @@ import { canEditHeader, normalizeQuotationStatus } from '@/lib/business/quotatio
 import { PageHeader } from '@/app/business/(portal)/components/ui/page-header';
 import { getQuotation, getQuotationAddonOptions } from '../../actions';
 import { QuotationBuilder } from './components/quotation-builder';
+import { EditLockedNotice } from './components/edit-locked-notice';
 import { getBusinessTripSettings } from '@/lib/business/trips/settings-server';
 import { tripDraftFromItem } from './trip-draft-from-item';
 
@@ -43,11 +44,38 @@ export default async function EditQuotationPage({ params }: PageProps) {
   const quotation = await getQuotation(id);
   if (!quotation) notFound();
 
+  const breadcrumb = (
+    <nav className="mb-2 flex items-center gap-2 text-sm text-muted-foreground">
+      <Link
+        href={`/business/quotations/${id}`}
+        className="flex items-center gap-1.5 transition-colors hover:text-primary"
+      >
+        <ArrowLeft className="h-4 w-4" />
+        <span>Back to Quotation</span>
+      </Link>
+      <span className="text-muted-foreground/50">/</span>
+      <span className="font-medium text-foreground">{quotation.quotation_number}</span>
+    </nav>
+  );
+
   const status = normalizeQuotationStatus(quotation.status);
-  // A conversion in flight owns these rows; send the user to the read-only view instead.
-  if (!canEditHeader(status)) {
-    redirect(`/business/quotations/${id}`);
+  // A conversion in flight or done owns these rows. Say so here rather than redirecting to the
+  // read-only view: inside the portal that streamed redirect makes the Next.js router throw
+  // React error #310 in production. See EditLockedNotice.
+  if (status === 'converting' || status === 'converted') {
+    return (
+      <div className="space-y-6">
+        <PageHeader
+          title="Edit Quotation"
+          breadcrumb={breadcrumb}
+          description={`${quotation.customer_name} · quoted in ${quotation.currency}`}
+        />
+        <EditLockedNotice quotationId={quotation.id} status={status} />
+      </div>
+    );
   }
+  // Keep this page and the detail page's Edit buttons on one rule.
+  if (!canEditHeader(status)) notFound();
 
   // Resolve display names so trips read as places rather than UUIDs.
   const locationIds = Array.from(
@@ -101,19 +129,7 @@ export default async function EditQuotationPage({ params }: PageProps) {
     <div className="space-y-6">
       <PageHeader
         title="Edit Quotation"
-        breadcrumb={
-          <nav className="mb-2 flex items-center gap-2 text-sm text-muted-foreground">
-            <Link
-              href={`/business/quotations/${id}`}
-              className="flex items-center gap-1.5 transition-colors hover:text-primary"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              <span>Back to Quotation</span>
-            </Link>
-            <span className="text-muted-foreground/50">/</span>
-            <span className="font-medium text-foreground">{quotation.quotation_number}</span>
-          </nav>
-        }
+        breadcrumb={breadcrumb}
         description={`${quotation.customer_name} · quoted in ${quotation.currency}`}
       />
 
