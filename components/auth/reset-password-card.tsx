@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { motion, AnimatePresence, useReducedMotion } from "motion/react"
 import { Loader2, AlertCircle, ArrowLeft, Lock } from "lucide-react"
@@ -20,9 +20,20 @@ export function ResetPasswordCard() {
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
+  // Without a token there is nothing to reset: send the user to request a new link. This has
+  // to run in an effect. During the server render the router reaches for window.location and
+  // throws, which Next logs as an uncaughtException on every visit. replace, not push, so the
+  // useless link leaves history and Back does not bounce the user straight forward again.
+  useEffect(() => {
+    if (!token) router.replace("/forgot-password?expired=true")
+  }, [token, router])
+
   if (!token) {
-    router.push("/forgot-password?expired=true")
-    return null
+    return (
+      <div className="flex min-h-[400px] items-center justify-center">
+        <Loader2 className="h-6 w-6 animate-spin text-[var(--gold)]" aria-hidden="true" />
+      </div>
+    )
   }
 
   const handleUpdatePassword = async (e: React.SubmitEvent) => {
