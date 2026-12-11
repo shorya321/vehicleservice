@@ -11,18 +11,6 @@ export interface ZoneDetails {
   isActive: boolean
 }
 
-export interface ZoneLocation {
-  id: string
-  name: string
-  address: string | null
-  city: string | null
-  country: string | null
-  latitude: number | null
-  longitude: number | null
-  location_type_label?: string
-  location_type_icon_name?: string
-}
-
 export interface DestinationZone {
   id: string
   name: string
@@ -66,32 +54,26 @@ export async function getZoneBySlug(slug: string): Promise<ZoneDetails | null> {
   }
 }
 
-export async function getZoneLocations(zoneId: string): Promise<ZoneLocation[]> {
+/**
+ * How many active pickup/drop-off points the zone has. The page shows only this number,
+ * so ask for a count: reading the rows timed out on big zones (some hold 8,000+) and a
+ * normal read stops at 1,000 rows, which under-reported every large zone.
+ */
+export async function getZoneLocationCount(zoneId: string): Promise<number> {
   const supabase = await createClient()
 
-  const { data, error } = await supabase
+  const { count, error } = await supabase
     .from('locations')
-    .select('*, location_types(icon_name, label, color_config)')
+    .select('id', { count: 'exact', head: true })
     .eq('zone_id', zoneId)
     .eq('is_active', true)
-    .order('name')
 
   if (error) {
-    console.error('Error fetching zone locations:', error)
-    return []
+    console.error('Error counting zone locations:', error)
+    return 0
   }
 
-  return data.map(location => ({
-    id: location.id,
-    name: location.name,
-    address: location.address,
-    city: location.city,
-    country: location.country_code,
-    latitude: location.latitude,
-    longitude: location.longitude,
-    location_type_label: (location as any).location_types?.label,
-    location_type_icon_name: (location as any).location_types?.icon_name,
-  }))
+  return count ?? 0
 }
 
 export async function getDestinationZones(fromZoneId: string): Promise<DestinationZone[]> {
@@ -105,7 +87,8 @@ export async function getDestinationZones(fromZoneId: string): Promise<Destinati
         id,
         name,
         slug,
-        description
+        description,
+        is_active
       )
     `)
     .eq('from_zone_id', fromZoneId)
@@ -118,14 +101,20 @@ export async function getDestinationZones(fromZoneId: string): Promise<Destinati
     return []
   }
 
-  return data.map(pricing => ({
-    id: pricing.to_zone.id,
-    name: pricing.to_zone.name,
-    slug: pricing.to_zone.slug,
-    description: pricing.to_zone.description,
-    basePrice: pricing.base_price,
-    currency: pricing.currency
-  }))
+  // A price can point at a zone that is turned off. Visitors cannot read that zone, so
+  // it arrives as null; admins can, so it arrives inactive. Neither is a destination.
+  return data.flatMap(pricing => {
+    const toZone = pricing.to_zone
+    if (!toZone || toZone.is_active === false) return []
+    return [{
+      id: toZone.id,
+      name: toZone.name,
+      slug: toZone.slug,
+      description: toZone.description,
+      basePrice: pricing.base_price,
+      currency: pricing.currency
+    }]
+  })
 }
 
 export async function getPopularRoutesFromZone(zoneId: string): Promise<PopularRoute[]> {

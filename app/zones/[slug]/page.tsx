@@ -6,7 +6,7 @@ import { ZoneHeader } from './components/zone-header'
 import { DestinationZones } from './components/destination-zones'
 import {
   getZoneBySlug,
-  getZoneLocations,
+  getZoneLocationCount,
   getDestinationZones
 } from './actions'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -40,15 +40,15 @@ export default async function ZoneDetailPage({ params }: { params: Promise<{ slu
     notFound()
   }
 
-  const [locations, destinations] = await Promise.all([
-    getZoneLocations(zone.id),
+  const [locationCount, destinations] = await Promise.all([
+    getZoneLocationCount(zone.id),
     getDestinationZones(zone.id)
   ])
 
   return (
     <PublicLayout>
       <div className="container mx-auto px-4 py-8">
-        <ZoneHeader zone={zone} locationCount={locations.length} />
+        <ZoneHeader zone={zone} locationCount={locationCount} />
         
         <div className="mt-8">
           {/* Main Content - Destination Zones */}
@@ -70,7 +70,7 @@ export default async function ZoneDetailPage({ params }: { params: Promise<{ slu
               </CardHeader>
               <CardContent>
                 <div className="space-y-2">
-                  <div className="text-2xl font-bold">{locations.length}</div>
+                  <div className="text-2xl font-bold">{locationCount}</div>
                   <p className="text-sm text-muted-foreground">
                     Pickup/dropoff locations in this zone
                   </p>
