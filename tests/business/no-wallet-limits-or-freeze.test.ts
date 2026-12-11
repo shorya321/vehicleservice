@@ -86,3 +86,33 @@ describe('admin dashboard low wallets', () => {
     expect(isLowWallet({ wallet_balance: 500, notification_preferences: prefs })).toBe(false)
   })
 })
+
+describe('the database columns are gone too (step 2)', () => {
+  const types = fs.readFileSync(path.join(ROOT, 'lib/supabase/types.ts'), 'utf8')
+  const start = types.indexOf('      business_accounts: {')
+  const accounts = types.slice(start, types.indexOf('Relationships:', start))
+
+  it('found the business_accounts table in the generated types', () => {
+    expect(start).toBeGreaterThan(-1)
+    expect(accounts).toContain('business_name: string')
+  })
+
+  it.each([
+    'max_transaction_amount',
+    'max_daily_spend',
+    'max_monthly_spend',
+    'spending_limits_enabled',
+    'wallet_frozen',
+    'wallet_frozen_at',
+    'wallet_frozen_by',
+    'wallet_frozen_reason',
+  ])('business_accounts has no %s column', (column) => {
+    expect(accounts).not.toMatch(new RegExp(`\\b${column}\\??:`))
+  })
+
+  it('keeps the columns that sit next to them', () => {
+    for (const kept of ['wallet_balance', 'notification_preferences', 'last_monthly_statement_at']) {
+      expect(accounts).toContain(kept)
+    }
+  })
+})

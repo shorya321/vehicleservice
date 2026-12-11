@@ -1,0 +1,29 @@
+-- UNDO for drop_wallet_limit_and_freeze_columns. Every dropped value was NULL/false and no
+-- account ever had a limit or a freeze, so re-adding the columns empty restores the data.
+-- The stored preference keys were both {"enabled": true, "channels": ["email"]}.
+-- Run only together with UNDO_20261209123038 (the code reading these is gone otherwise).
+
+DROP TRIGGER trg_log_business_account_settings ON public.business_accounts;
+
+ALTER TABLE public.business_accounts
+  ADD COLUMN max_transaction_amount numeric,
+  ADD COLUMN max_daily_spend numeric,
+  ADD COLUMN max_monthly_spend numeric,
+  ADD COLUMN spending_limits_enabled boolean DEFAULT false,
+  ADD COLUMN wallet_frozen boolean DEFAULT false,
+  ADD COLUMN wallet_frozen_at timestamp with time zone,
+  ADD COLUMN wallet_frozen_by uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+  ADD COLUMN wallet_frozen_reason text;
+
+UPDATE public.business_accounts
+SET notification_preferences = notification_preferences
+  || '{"wallet_frozen": {"enabled": true, "channels": ["email"]}, "spending_limit_reached": {"enabled": true, "channels": ["email"]}}'::jsonb;
+
+CREATE TRIGGER trg_log_business_account_settings
+  AFTER UPDATE OF business_name, business_email, business_phone, contact_person_name, address,
+    city, country_code, brand_name, theme_config, quotation_number_prefix, preferred_currency,
+    payment_element_enabled, save_payment_methods, notification_preferences, custom_domain,
+    subdomain, wallet_frozen, max_transaction_amount, max_daily_spend, max_monthly_spend,
+    spending_limits_enabled
+  ON public.business_accounts
+  FOR EACH ROW EXECUTE FUNCTION public.log_business_account_settings_change();

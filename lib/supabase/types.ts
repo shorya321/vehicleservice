@@ -976,25 +976,17 @@ export type Database = {
           last_monthly_statement_at: string | null
           favicon_url: string | null
           logo_url: string | null
-          max_daily_spend: number | null
-          max_monthly_spend: number | null
-          max_transaction_amount: number | null
           notification_preferences: Json | null
           payment_element_enabled: boolean | null
           preferred_currency: string | null
           quotation_number_prefix: string
           save_payment_methods: boolean | null
-          spending_limits_enabled: boolean | null
           status: string
           stripe_customer_id: string | null
           subdomain: string
           theme_config: Json | null
           updated_at: string
           wallet_balance: number
-          wallet_frozen: boolean | null
-          wallet_frozen_at: string | null
-          wallet_frozen_by: string | null
-          wallet_frozen_reason: string | null
         }
         Insert: {
           address?: string | null
@@ -1016,25 +1008,17 @@ export type Database = {
           last_monthly_statement_at?: string | null
           favicon_url?: string | null
           logo_url?: string | null
-          max_daily_spend?: number | null
-          max_monthly_spend?: number | null
-          max_transaction_amount?: number | null
           notification_preferences?: Json | null
           payment_element_enabled?: boolean | null
           preferred_currency?: string | null
           quotation_number_prefix?: string
           save_payment_methods?: boolean | null
-          spending_limits_enabled?: boolean | null
           status?: string
           stripe_customer_id?: string | null
           subdomain: string
           theme_config?: Json | null
           updated_at?: string
           wallet_balance?: number
-          wallet_frozen?: boolean | null
-          wallet_frozen_at?: string | null
-          wallet_frozen_by?: string | null
-          wallet_frozen_reason?: string | null
         }
         Update: {
           address?: string | null
@@ -1056,25 +1040,17 @@ export type Database = {
           last_monthly_statement_at?: string | null
           favicon_url?: string | null
           logo_url?: string | null
-          max_daily_spend?: number | null
-          max_monthly_spend?: number | null
-          max_transaction_amount?: number | null
           notification_preferences?: Json | null
           payment_element_enabled?: boolean | null
           preferred_currency?: string | null
           quotation_number_prefix?: string
           save_payment_methods?: boolean | null
-          spending_limits_enabled?: boolean | null
           status?: string
           stripe_customer_id?: string | null
           subdomain?: string
           theme_config?: Json | null
           updated_at?: string
           wallet_balance?: number
-          wallet_frozen?: boolean | null
-          wallet_frozen_at?: string | null
-          wallet_frozen_by?: string | null
-          wallet_frozen_reason?: string | null
         }
         Relationships: []
       }
