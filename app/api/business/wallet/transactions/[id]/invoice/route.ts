@@ -9,6 +9,7 @@ import { requireBusinessOwner, apiError } from '@/lib/business/api-utils';
 import { TransactionInvoicePDF } from '@/lib/pdf/generators/transaction-invoice';
 import { generatePDFBuffer, getPDFDownloadHeaders } from '@/lib/pdf/utils/pdf-generator';
 import { businessPdfColor } from '@/lib/business/pdf-brand-color';
+import { transactionDirection } from '@/lib/business/wallet/transaction-direction';
 import { formatBookingDateTime } from '@/lib/business/utils/timezone';
 import { jsx } from 'react/jsx-runtime';
 
@@ -49,7 +50,7 @@ export const GET = requireBusinessOwner(async (
     }
 
     // Get balance before this transaction
-    const { data: previousTransactions } = await supabase
+    const { data: previousTransactions, error: previousError } = await supabase
       .from('wallet_transactions')
       .select('balance_after')
       .eq('business_account_id', businessAccount.id)
@@ -57,7 +58,12 @@ export const GET = requireBusinessOwner(async (
       .order('created_at', { ascending: false })
       .limit(1);
 
-    const previousBalance = previousTransactions?.[0]?.balance_after || 0;
+    if (previousError) {
+      console.error('Error fetching previous balance:', previousError);
+      return apiError('Failed to fetch previous balance', 500);
+    }
+
+    const previousBalance = previousTransactions[0]?.balance_after || 0;
 
     // Prepare PDF data
     const pdfData = {
@@ -69,7 +75,7 @@ export const GET = requireBusinessOwner(async (
 
       // Transaction Details
       transactionId: transaction.id,
-      transactionType: transaction.transaction_type as 'credit' | 'debit',
+      transactionType: transactionDirection(transaction.amount),
       amount: Math.abs(transaction.amount),
       currency: transaction.currency,
       description: transaction.description || 'Wallet transaction',

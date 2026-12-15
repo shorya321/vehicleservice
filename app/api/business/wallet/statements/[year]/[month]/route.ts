@@ -10,8 +10,10 @@ import { activityLogger } from '@/lib/business/activity/log';
 import { MonthlyStatementPDF } from '@/lib/pdf/generators/monthly-statement';
 import { generatePDFBuffer, getPDFDownloadHeaders } from '@/lib/pdf/utils/pdf-generator';
 import { businessPdfColor } from '@/lib/business/pdf-brand-color';
+import { transactionDirection } from '@/lib/business/wallet/transaction-direction';
 import { bookingWallClockToUtc, formatBookingDate, formatBookingDateTime } from '@/lib/business/utils/timezone';
 import { jsx } from 'react/jsx-runtime';
+import { fetchTransactionsBetween } from '../../../_lib/fetch-transactions-between';
 
 /**
  * GET: Generate and download monthly statement PDF
@@ -63,21 +65,15 @@ export const GET = requireBusinessOwner(async (
     const lastDayOfPeriod = new Date(endDateExclusive.getTime() - 1);
 
     // Get all transactions for the statement period
-    const { data: transactions, error: transactionsError } = await supabase
-      .from('wallet_transactions')
-      .select('*')
-      .eq('business_account_id', businessAccount.id)
-      .gte('created_at', startDate.toISOString())
-      .lt('created_at', endDateExclusive.toISOString())
-      .order('created_at', { ascending: true });
-
-    if (transactionsError) {
-      console.error('Error fetching transactions:', transactionsError);
-      return apiError('Failed to fetch transactions', 500);
-    }
+    const transactions = await fetchTransactionsBetween(
+      supabase,
+      businessAccount.id,
+      startDate,
+      endDateExclusive
+    );
 
     // Get opening balance (last transaction before statement period)
-    const { data: previousTransactions } = await supabase
+    const { data: previousTransactions, error: previousError } = await supabase
       .from('wallet_transactions')
       .select('balance_after')
       .eq('business_account_id', businessAccount.id)
@@ -85,11 +81,16 @@ export const GET = requireBusinessOwner(async (
       .order('created_at', { ascending: false })
       .limit(1);
 
-    const openingBalance = previousTransactions?.[0]?.balance_after || 0;
+    if (previousError) {
+      console.error('Error fetching opening balance:', previousError);
+      return apiError('Failed to fetch opening balance', 500);
+    }
+
+    const openingBalance = previousTransactions[0]?.balance_after || 0;
 
     // Calculate closing balance (last transaction in period or opening balance)
     const closingBalance =
-      transactions && transactions.length > 0
+      transactions.length > 0
         ? transactions[transactions.length - 1].balance_after
         : openingBalance;
 
@@ -97,20 +98,20 @@ export const GET = requireBusinessOwner(async (
     let totalCredits = 0;
     let totalDebits = 0;
 
-    transactions?.forEach((transaction) => {
-      if (transaction.transaction_type === 'credit') {
-        totalCredits += Math.abs(transaction.amount);
-      } else if (transaction.transaction_type === 'debit') {
+    transactions.forEach((transaction) => {
+      if (transactionDirection(transaction.amount) === 'credit') {
+        totalCredits += transaction.amount;
+      } else {
         totalDebits += Math.abs(transaction.amount);
       }
     });
 
     // Format transactions for PDF
-    const formattedTransactions = (transactions || []).map((transaction) => ({
+    const formattedTransactions = transactions.map((transaction) => ({
       id: transaction.id,
       date: formatBookingDate(transaction.created_at, 'PP'),
       description: transaction.description || 'Wallet transaction',
-      type: transaction.transaction_type as 'credit' | 'debit',
+      type: transactionDirection(transaction.amount),
       amount: transaction.amount,
       balance: transaction.balance_after,
     }));
@@ -134,14 +135,14 @@ export const GET = requireBusinessOwner(async (
       closingBalance,
       totalCredits,
       totalDebits,
-      transactionCount: transactions?.length || 0,
+      transactionCount: transactions.length,
       currency: businessAccount.currency || 'AED',
 
       // Transactions
       transactions: formattedTransactions,
 
       // Metadata
-      statementId: `${businessAccount.id}-${year}-${month.toString().padStart(2, '0')}`,
+      statementId: `${businessAccount.id.substring(0, 8).toUpperCase()}-${year}-${month.toString().padStart(2, '0')}`,
       generatedDate: formatBookingDateTime(new Date(), 'PPp'),
       accentColor: businessPdfColor(businessAccount.theme_config),
     };

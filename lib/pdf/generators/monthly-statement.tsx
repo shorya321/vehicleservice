@@ -69,7 +69,7 @@ export const MonthlyStatementPDF = (data: MonthlyStatementData) => {
         issuerName={data.businessName}
         contactLines={[data.businessEmail, data.businessPhone, data.businessAddress]}
         title="WALLET STATEMENT"
-        reference={data.statementId.substring(0, 12).toUpperCase()}
+        reference={data.statementId}
         metaLines={[`Monthly Wallet Statement`, `${data.statementMonth} ${data.statementYear}`]}
       />
 
@@ -79,7 +79,7 @@ export const MonthlyStatementPDF = (data: MonthlyStatementData) => {
           <DetailPanel
             title="Statement Period"
             items={[
-              { label: 'Statement ID', value: data.statementId.substring(0, 12).toUpperCase() },
+              { label: 'Statement ID', value: data.statementId },
               { label: 'Period', value: `${data.startDate} to ${data.endDate}` },
               { label: 'Total Transactions', value: String(data.transactionCount) },
             ]}
