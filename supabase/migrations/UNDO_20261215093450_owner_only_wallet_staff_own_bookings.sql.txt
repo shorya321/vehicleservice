@@ -1,0 +1,87 @@
+-- Undo for owner_only_wallet_staff_own_bookings. Running this lets staff read the wallet and
+-- every booking again, and reopens the saved card lookup to people with no login.
+set local lock_timeout = '5s';
+
+grant execute on function public.get_default_payment_method(uuid) to public, anon, authenticated;
+
+alter policy "Business users view own transactions" on public.wallet_transactions
+  using (
+  business_account_id in (
+    select business_users.business_account_id from public.business_users
+    where business_users.auth_user_id = auth.uid() and business_users.is_active
+  )
+  );
+
+alter policy "payment_methods_select" on public.payment_methods
+  using (
+  business_account_id in (
+    select ba.id from public.business_accounts ba
+    join public.business_users bu on bu.business_account_id = ba.id
+    where bu.auth_user_id = auth.uid() and bu.is_active
+  )
+  );
+
+alter policy "payment_methods_insert" on public.payment_methods
+  with check (
+  business_account_id in (
+    select ba.id from public.business_accounts ba
+    join public.business_users bu on bu.business_account_id = ba.id
+    where bu.auth_user_id = auth.uid() and bu.is_active
+  )
+  );
+
+alter policy "payment_methods_update" on public.payment_methods
+  using (
+  business_account_id in (
+    select ba.id from public.business_accounts ba
+    join public.business_users bu on bu.business_account_id = ba.id
+    where bu.auth_user_id = auth.uid() and bu.is_active
+  )
+  );
+
+alter policy "payment_methods_delete" on public.payment_methods
+  using (
+  business_account_id in (
+    select ba.id from public.business_accounts ba
+    join public.business_users bu on bu.business_account_id = ba.id
+    where bu.auth_user_id = auth.uid() and bu.is_active
+  )
+  );
+
+alter policy "Business users view own bookings" on public.business_bookings
+  using (
+  business_account_id in (
+    select business_users.business_account_id from public.business_users
+    where business_users.auth_user_id = auth.uid() and business_users.is_active
+  )
+  );
+
+alter policy "Business users view own booking groups" on public.business_booking_groups
+  using (
+  business_account_id in (
+    select business_users.business_account_id from public.business_users
+    where business_users.auth_user_id = (select auth.uid()) and business_users.is_active
+  )
+  );
+
+create or replace function public.can_access_business_account(p_business_account_id uuid)
+ returns boolean
+ language sql
+ stable security definer
+ set search_path to 'public'
+as $function$
+  SELECT
+    coalesce(auth.role(), '') = 'service_role'
+    OR (
+      auth.uid() IS NOT NULL
+      AND (
+        EXISTS (
+          SELECT 1 FROM public.business_users bu
+          WHERE bu.auth_user_id = auth.uid()
+            AND bu.business_account_id = p_business_account_id
+            AND bu.is_active = true
+        )
+        OR public.is_admin(auth.uid())
+      )
+    );
+$function$;
