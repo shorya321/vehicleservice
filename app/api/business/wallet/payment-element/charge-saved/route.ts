@@ -10,18 +10,12 @@ import {
   requireBusinessOwner,
   apiSuccess,
   apiError,
-  parseRequestBody,
 } from '@/lib/business/api-utils';
-import { z } from 'zod';
+import { savedCardChargeSchema } from '@/lib/business/validators';
+import { parseTopUpBody } from '../../_lib/parse-top-up-body';
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
   apiVersion: STRIPE_API_VERSION,
-});
-
-// Validation schema
-const chargeSavedSchema = z.object({
-  payment_method_id: z.string().min(1, 'Payment method ID is required'),
-  amount: z.number().positive('Amount must be greater than 0'),
 });
 
 /**
@@ -30,10 +24,10 @@ const chargeSavedSchema = z.object({
  */
 export const POST = requireBusinessOwner(async (request: NextRequest, user) => {
   // Parse and validate request body
-  const body = await parseRequestBody(request, chargeSavedSchema);
+  const { body, error: bodyError } = await parseTopUpBody(request, savedCardChargeSchema);
 
   if (!body) {
-    return apiError('Invalid request body', 400);
+    return apiError(bodyError, 400);
   }
 
   const { payment_method_id, amount } = body;

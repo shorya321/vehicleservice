@@ -42,10 +42,9 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import {
   formatCurrency,
-  getMinimumRechargeAmount,
-  getMaximumRechargeAmount,
   type CurrencyCode,
 } from '@/lib/utils/currency-converter';
+import { WALLET_TOPUP_MAX_AED, WALLET_TOPUP_MIN_AED } from '@/lib/business/wallet/topup-limits';
 
 interface WalletTransaction {
   id: string;
@@ -108,8 +107,8 @@ export function WalletPageContent({
   // Never label these inputs with displayCurrency: the user would type 50 meaning EUR 50
   // and be billed AED 50.
   const rechargeCurrency = BUSINESS_BASE_CURRENCY as CurrencyCode;
-  const minAmount = getMinimumRechargeAmount(rechargeCurrency);
-  const maxAmount = getMaximumRechargeAmount(rechargeCurrency);
+  const minAmount = WALLET_TOPUP_MIN_AED;
+  const maxAmount = WALLET_TOPUP_MAX_AED;
   const currencyLabel = rechargeCurrency;
 
   // Balance is converted for display only; the AED figure is shown alongside.

@@ -4,6 +4,7 @@
  */
 
 import { z } from 'zod';
+import { WALLET_TOPUP_MAX_AED, WALLET_TOPUP_MIN_AED } from '@/lib/business/wallet/topup-limits';
 
 /**
  * Business Registration Schema
@@ -97,15 +98,14 @@ export const customDomainSchema = z.object({
 
 export type CustomDomainInput = z.infer<typeof customDomainSchema>;
 
+/** One range for every way to top up: new card, saved card and checkout page. */
+const walletTopUpAmount = z.number().min(WALLET_TOPUP_MIN_AED).max(WALLET_TOPUP_MAX_AED);
+
 /**
  * Wallet Recharge Schema
  */
 export const walletRechargeSchema = z.object({
-  amount: z
-    .number()
-    .positive('Amount must be positive')
-    .min(10, 'Minimum recharge amount is $10')
-    .max(10000, 'Maximum recharge amount is $10,000'),
+  amount: walletTopUpAmount,
   currency: z.string().optional().default('aed'),
   /**
    * window.location.origin from the caller, so the payment gateway can return the payer
@@ -118,6 +118,14 @@ export const walletRechargeSchema = z.object({
 });
 
 export type WalletRechargeInput = z.infer<typeof walletRechargeSchema>;
+
+/**
+ * Saved card top-up
+ */
+export const savedCardChargeSchema = z.object({
+  payment_method_id: z.string().min(1, 'Payment method ID is required'),
+  amount: walletTopUpAmount,
+});
 
 /**
  * Wallet PaymentIntent verification (the webhook's backup path)

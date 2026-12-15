@@ -10,7 +10,6 @@ import {
   requireBusinessOwner,
   apiSuccess,
   apiError,
-  parseRequestBody,
 } from '@/lib/business/api-utils';
 import { walletRechargeSchema } from '@/lib/business/validators';
 import { resolveTenantOrigin } from '@/lib/business/tenant-origin';
@@ -18,6 +17,7 @@ import {
   getOrCreateBusinessStripeCustomer,
   formatBusinessDetails,
 } from '@/lib/stripe/business-customer';
+import { parseTopUpBody } from '../_lib/parse-top-up-body';
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
   apiVersion: STRIPE_API_VERSION,
@@ -29,10 +29,10 @@ const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
  */
 export const POST = requireBusinessOwner(async (request: NextRequest, user) => {
   // Parse and validate request body
-  const body = await parseRequestBody(request, walletRechargeSchema);
+  const { body, error: bodyError } = await parseTopUpBody(request, walletRechargeSchema);
 
   if (!body) {
-    return apiError('Invalid request body', 400);
+    return apiError(bodyError, 400);
   }
 
   const { amount, origin: clientOrigin } = body;
