@@ -1,0 +1,8 @@
+-- Undo for 20261215061452_lock_business_account_and_booking_writes.
+-- Restores the exact permissions from before. Touches no data.
+-- WARNING: this reopens the hole that lets an owner edit their own wallet balance.
+revoke update (brand_name, theme_config, notification_preferences, updated_at)
+  on public.business_accounts from authenticated;
+grant insert, update, delete, truncate on public.business_accounts, public.business_bookings
+  to anon, authenticated;
+grant execute on function public.update_last_low_balance_alert(uuid) to authenticated;
