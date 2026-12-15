@@ -18,9 +18,23 @@ const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
   apiVersion: STRIPE_API_VERSION,
 });
 
+const UNCONFIRMED_ERROR =
+  "We couldn't confirm this payment. Check your wallet transactions before paying again.";
+
+/** True only when Stripe definitely did not take the money. */
+function isRefusal(error: unknown): error is Stripe.errors.StripeError {
+  return (
+    error instanceof Stripe.errors.StripeCardError ||
+    (error instanceof Stripe.errors.StripeInvalidRequestError &&
+      error.code !== 'idempotency_key_in_use')
+  );
+}
+
 /**
  * POST /api/business/wallet/payment-element/charge-saved
  * Charge a saved payment method for wallet recharge
+ *
+ * The wallet window relies on the status: 402 means not charged, 5xx means unknown.
  */
 export const POST = requireBusinessOwner(async (request: NextRequest, user) => {
   // Parse and validate request body
@@ -30,7 +44,7 @@ export const POST = requireBusinessOwner(async (request: NextRequest, user) => {
     return apiError(bodyError, 400);
   }
 
-  const { payment_method_id, amount } = body;
+  const { payment_method_id, amount, attempt_id } = body;
 
   try {
     const { createClient } = await import('@/lib/supabase/server');
@@ -73,21 +87,26 @@ export const POST = requireBusinessOwner(async (request: NextRequest, user) => {
     const currency = 'aed';
 
     // Create and confirm PaymentIntent with saved payment method
-    const paymentIntent = await stripe.paymentIntents.create({
-      amount: Math.round(amount * 100), // Convert to cents
-      currency: currency.toLowerCase(),
-      customer: businessAccount.stripe_customer_id,
-      payment_method: savedPM.stripe_payment_method_id,
-      confirm: true, // Confirm immediately
-      off_session: true, // Allow off-session payments
-      metadata: {
-        business_account_id: user.businessAccountId,
-        business_user_id: user.businessId,
-        transaction_type: 'credit_added',
-        payment_method_type: 'saved',
+    const paymentIntent = await stripe.paymentIntents.create(
+      {
+        amount: Math.round(amount * 100), // Convert to cents
+        currency: currency.toLowerCase(),
+        customer: businessAccount.stripe_customer_id,
+        payment_method: savedPM.stripe_payment_method_id,
+        confirm: true, // Confirm immediately
+        off_session: true, // Allow off-session payments
+        metadata: {
+          business_account_id: user.businessAccountId,
+          business_user_id: user.businessId,
+          transaction_type: 'credit_added',
+          payment_method_type: 'saved',
+        },
+        description: `Wallet recharge for ${businessAccount.business_name} (saved card)`,
       },
-      description: `Wallet recharge for ${businessAccount.business_name} (saved card)`,
-    });
+      attempt_id
+        ? { idempotencyKey: `wallet-saved-card-${user.businessAccountId}-${attempt_id}` }
+        : undefined
+    );
 
     // Update last_used_at for this payment method
     await supabase
@@ -113,19 +132,17 @@ export const POST = requireBusinessOwner(async (request: NextRequest, user) => {
         status: paymentIntent.status,
         requires_action: true,
       });
+    } else if (
+      paymentIntent.status === 'requires_payment_method' ||
+      paymentIntent.status === 'canceled'
+    ) {
+      return apiError(`Payment ${paymentIntent.status}`, 402);
     } else {
-      return apiError(`Payment ${paymentIntent.status}`, 400);
+      return apiError(UNCONFIRMED_ERROR, 502);
     }
   } catch (error) {
     console.error('Saved card charge error:', error);
 
-    if (error instanceof Stripe.errors.StripeCardError) {
-      // Card declined or similar
-      return apiError(error.message, 400);
-    } else if (error instanceof Stripe.errors.StripeError) {
-      return apiError(error.message, 400);
-    }
-
-    return apiError('Failed to process payment', 500);
+    return isRefusal(error) ? apiError(error.message, 402) : apiError(UNCONFIRMED_ERROR, 502);
   }
 });

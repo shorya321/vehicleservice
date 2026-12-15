@@ -26,6 +26,7 @@ import type { CurrencyCode } from '@/lib/utils/currency-converter'
 import { PaymentMethodsSelector } from './payment-methods-selector'
 import { PaymentElementModal } from './payment-element-modal'
 import { cn } from '@/lib/utils'
+import { chargeSavedCard } from '../lib/charge-saved-card'
 import { confirmWalletCredit } from '../lib/confirm-wallet-credit'
 
 interface WalletRechargeModalProps {
@@ -68,56 +69,46 @@ export function WalletRechargeModal({
     setError(null)
     setFlowState('processing')
 
-    try {
-      const response = await fetch('/api/business/wallet/payment-element/charge-saved', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          payment_method_id: paymentMethodId,
-          amount,
-        }),
-      })
+    const result = await chargeSavedCard(paymentMethodId, amount)
+    setIsProcessing(false)
 
-      const result = await response.json()
+    if (result.kind === 'needs_authentication') {
+      setError('This card requires additional authentication. Please use the "Add New Card" option.')
+      setFlowState('error')
+      return
+    }
 
-      if (!response.ok) {
-        throw new Error(result.error || 'Payment failed')
-      }
+    if (result.kind === 'unconfirmed') {
+      setError(
+        "We couldn't confirm this payment. Trying again with the same card and amount won't charge you twice."
+      )
+      setFlowState('error')
+      toast.warning("We couldn't confirm this payment.")
+      return
+    }
 
-      // Check if additional action required (3D Secure)
-      if (result.data?.requires_action && result.data?.client_secret) {
-        setError('This card requires additional authentication. Please use the "Add New Card" option.')
-        setFlowState('error')
-        setIsProcessing(false)
-        return
-      }
-
-      // Charged. The credit itself lands from the webhook, so confirm it reached the
-      // wallet before saying so.
-      setFlowState('success')
-      const paymentIntentId: string | undefined = result.data?.payment_intent_id
-      if (paymentIntentId) {
-        void confirmWalletCredit(paymentIntentId, () => router.refresh())
-      } else {
-        toast.success('Payment received. Your wallet will update shortly.')
-      }
-
-      // Wait a moment to show success state, then close
-      setTimeout(() => {
-        onSuccess?.()
-        handleClose()
-        router.refresh()
-      }, 1500)
-    } catch (err) {
-      console.error('Saved card payment error:', err)
-      setError(err instanceof Error ? err.message : 'Payment failed')
+    if (result.kind === 'refused') {
+      setError(result.message)
       setFlowState('error')
       toast.error('Payment failed. Please try again.')
-    } finally {
-      setIsProcessing(false)
+      return
     }
+
+    // Charged. The credit itself lands from the webhook, so confirm it reached the
+    // wallet before saying so.
+    setFlowState('success')
+    if (result.paymentIntentId) {
+      void confirmWalletCredit(result.paymentIntentId, () => router.refresh())
+    } else {
+      toast.success('Payment received. Your wallet will update shortly.')
+    }
+
+    // Wait a moment to show success state, then close
+    setTimeout(() => {
+      onSuccess?.()
+      handleClose()
+      router.refresh()
+    }, 1500)
   }
 
   const handleAddNewCard = () => {

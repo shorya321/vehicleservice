@@ -125,6 +125,8 @@ export type WalletRechargeInput = z.infer<typeof walletRechargeSchema>;
 export const savedCardChargeSchema = z.object({
   payment_method_id: z.string().min(1, 'Payment method ID is required'),
   amount: walletTopUpAmount,
+  /** Identifies one payment attempt, so a retry is not a second charge. Absent in tabs opened before this existed. */
+  attempt_id: z.string().uuid().optional(),
 });
 
 /**
