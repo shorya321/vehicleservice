@@ -28,6 +28,7 @@ import {
 import type { ExchangeRatesMap } from '@/lib/currency/types';
 import { format } from 'date-fns';
 import { cn } from '@/lib/utils';
+import { InvoiceDownloadButton } from './invoice-download-button';
 
 interface Transaction {
   id: string;
@@ -123,6 +124,9 @@ export function TransactionsList({
               <TableHead className="text-muted-foreground text-xs uppercase tracking-wider text-right">Amount</TableHead>
               <TableHead className="text-muted-foreground text-xs uppercase tracking-wider text-right">Balance After</TableHead>
               <TableHead className="text-muted-foreground text-xs uppercase tracking-wider">Reference</TableHead>
+              <TableHead className="w-8 p-0">
+                <span className="sr-only">Invoice</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -165,6 +169,12 @@ export function TransactionsList({
                   {transaction.reference_id && (
                     <span className="text-xs font-mono text-muted-foreground">{transaction.reference_id.slice(0, 8)}...</span>
                   )}
+                </TableCell>
+                <TableCell className="w-8 p-0">
+                  <InvoiceDownloadButton
+                    transactionId={transaction.id}
+                    description={transaction.description}
+                  />
                 </TableCell>
               </TableRow>
             ))}

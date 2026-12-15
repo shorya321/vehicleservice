@@ -29,12 +29,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { PageHeader, PageContainer } from '@/components/business/layout';
 import { TransactionHistory } from './transaction-history';
 import { PaymentMethodsList } from './payment-methods-list';
+import { StatementDownloadDialog } from './statement-download-dialog';
 import { CheckoutSuccessHandler } from './checkout-success-handler';
 import { WalletRechargeModal } from './wallet-recharge-modal';
 import {
   BUSINESS_BASE_CURRENCY,
   convertFromAed,
 } from '@/lib/business/wallet-operations';
+import type { StatementMonth } from '@/lib/business/wallet/statement-months';
 import type { ExchangeRatesMap } from '@/lib/currency/types';
 import { staggerContainer, staggerItem } from '@/lib/business/animation/variants';
 import { useReducedMotion } from '@/lib/business/animation/hooks';
@@ -74,6 +76,8 @@ interface WalletPageContentProps {
   transactions: WalletTransaction[];
   totalTransactions: number | null;
   quickStats?: WalletQuickStatsData;
+  /** Months a statement can be downloaded for. Empty before the first transaction. */
+  statementMonths: StatementMonth[];
   /**
    * Staff can see the balance but not top it up - the top-up routes are
    * owner-only, so showing them the button would only produce a 403.
@@ -90,6 +94,7 @@ export function WalletPageContent({
   transactions,
   totalTransactions,
   quickStats,
+  statementMonths,
   canTopUp = true,
 }: WalletPageContentProps) {
   const prefersReducedMotion = useReducedMotion();
@@ -206,6 +211,9 @@ export function WalletPageContent({
         <PageHeader
           title="Wallet"
           description="Manage your prepaid credits and view transactions"
+          actions={
+            statementMonths.length > 0 && <StatementDownloadDialog months={statementMonths} />
+          }
         />
 
         {/* Stats Row - Matching Bookings Page Pattern */}

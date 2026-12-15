@@ -5,7 +5,8 @@
  * Design System: Premium Indigo - Stripe/Linear inspired
  */
 
-import { startOfBookingMonthUtc } from '@/lib/business/utils/timezone';
+import { bookingToday, startOfBookingMonthUtc } from '@/lib/business/utils/timezone';
+import { statementMonths } from '@/lib/business/wallet/statement-months';
 import { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
@@ -92,6 +93,15 @@ export default async function BusinessWalletPage() {
     .eq('business_account_id', businessAccountId)
     .gte('created_at', startOfMonth.toISOString());
 
+  // 3. First transaction, so statements are offered only for months that can have one
+  const { data: firstTransaction } = await supabase
+    .from('wallet_transactions')
+    .select('created_at')
+    .eq('business_account_id', businessAccountId)
+    .order('created_at', { ascending: true })
+    .limit(1)
+    .maybeSingle();
+
   const quickStats = {
     paymentMethodsCount: paymentMethodsCount || 0,
     monthlyTransactionCount: monthlyTransactionCount || 0,
@@ -107,6 +117,7 @@ export default async function BusinessWalletPage() {
       transactions={transactions || []}
       totalTransactions={totalTransactions}
       quickStats={quickStats}
+      statementMonths={statementMonths(firstTransaction?.created_at, bookingToday())}
       canTopUp={businessUser.role === 'owner'}
     />
   );
