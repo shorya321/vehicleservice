@@ -51,6 +51,8 @@ export function TransactionsStats({
   const [isLoading, setIsLoading] = useState(true);
   const [statistics, setStatistics] = useState<Statistics | null>(null);
   const prefersReducedMotion = useReducedMotion();
+  // Read one by one: the statistics ignore the search text and the page, so those must not reload them.
+  const { start_date, end_date, transaction_type, min_amount, max_amount, currency: currencyFilter } = filters;
 
   const loadStatistics = useCallback(async () => {
     try {
@@ -59,12 +61,12 @@ export function TransactionsStats({
       // Build query params
       const params = new URLSearchParams();
 
-      if (filters.start_date) params.set('start_date', filters.start_date);
-      if (filters.end_date) params.set('end_date', filters.end_date);
-      if (filters.transaction_type) params.set('transaction_types', filters.transaction_type);
-      if (filters.min_amount !== undefined) params.set('min_amount', String(filters.min_amount));
-      if (filters.max_amount !== undefined) params.set('max_amount', String(filters.max_amount));
-      if (filters.currency) params.set('currency', filters.currency);
+      if (start_date) params.set('start_date', start_date);
+      if (end_date) params.set('end_date', end_date);
+      if (transaction_type) params.set('transaction_types', transaction_type);
+      if (min_amount !== undefined) params.set('min_amount', String(min_amount));
+      if (max_amount !== undefined) params.set('max_amount', String(max_amount));
+      if (currencyFilter) params.set('currency', currencyFilter);
 
       const response = await fetch(`/api/business/wallet/transactions/stats?${params.toString()}`);
       const data = await response.json();
@@ -80,7 +82,7 @@ export function TransactionsStats({
     } finally {
       setIsLoading(false);
     }
-  }, [filters]);
+  }, [start_date, end_date, transaction_type, min_amount, max_amount, currencyFilter]);
 
   useEffect(() => {
     loadStatistics();

@@ -5,6 +5,7 @@
 
 import { NextRequest } from 'next/server';
 import { requireBusinessOwner, apiSuccess, apiError } from '@/lib/business/api-utils';
+import { descriptionSearchPatterns } from '@/lib/business/wallet/description-search';
 
 /**
  * GET /api/business/wallet/transactions
@@ -68,33 +69,10 @@ export const GET = requireBusinessOwner(async (request: NextRequest, user) => {
       query = query.eq('reference_id', referenceId);
     }
 
-    // Apply search if provided (full-text search on description)
-    if (searchQuery) {
-      // Use the search_transactions function for full-text search
-      const { data: searchResults, error: searchError } = await supabase.rpc(
-        'search_transactions',
-        {
-          p_business_account_id: user.businessAccountId,
-          p_search_query: searchQuery,
-          p_limit: limit,
-        }
-      );
-
-      if (searchError) {
-        console.error('Error searching transactions:', searchError);
-        return apiError('Failed to search transactions', 500);
-      }
-
-      return apiSuccess({
-        transactions: searchResults || [],
-        pagination: {
-          page,
-          limit,
-          total: searchResults?.length || 0,
-          totalPages: 1, // Search doesn't support pagination
-        },
-        isSearchResult: true,
-      });
+    // Every word has to appear in the description. Part of the same query, so a search keeps the
+    // other filters, the pages and the row shape the list expects.
+    for (const pattern of descriptionSearchPatterns(searchQuery)) {
+      query = query.filter('description', 'imatch', pattern);
     }
 
     // Apply pagination

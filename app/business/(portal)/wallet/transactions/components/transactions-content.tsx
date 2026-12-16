@@ -78,7 +78,7 @@ export function TransactionsContent({
 
   const [showStats, setShowStats] = useState(true);
 
-  const loadTransactions = useCallback(async () => {
+  const loadTransactions = useCallback(async (signal: AbortSignal) => {
     try {
       setIsLoading(true);
 
@@ -95,8 +95,9 @@ export function TransactionsContent({
       if (filters.currency) params.set('currency', filters.currency);
       if (filters.search) params.set('search', filters.search);
 
-      const response = await fetch(`/api/business/wallet/transactions?${params.toString()}`);
+      const response = await fetch(`/api/business/wallet/transactions?${params.toString()}`, { signal });
       const result = await response.json();
+      if (signal.aborted) return;
 
       if (!response.ok) {
         throw new Error(result.error || 'Failed to load transactions');
@@ -107,16 +108,19 @@ export function TransactionsContent({
       setTransactions(data.transactions);
       setPagination(data.pagination);
     } catch (error) {
+      if (signal.aborted) return;
       console.error('Error loading transactions:', error);
       toast.error('Failed to load transactions');
     } finally {
-      setIsLoading(false);
+      if (!signal.aborted) setIsLoading(false);
     }
   }, [filters]);
 
-  // Load transactions
+  // A newer search or filter drops the request before it, so a late answer cannot replace it.
   useEffect(() => {
-    loadTransactions();
+    const controller = new AbortController();
+    loadTransactions(controller.signal);
+    return () => controller.abort();
   }, [loadTransactions]);
 
   const handleFilterChange = (newFilters: Partial<TransactionFiltersState>) => {

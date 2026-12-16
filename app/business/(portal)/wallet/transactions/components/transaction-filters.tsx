@@ -8,7 +8,7 @@
  * SCOPE: Business module ONLY
  */
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/business/ui/button';
 import { Input } from '@/components/ui/input';
@@ -25,6 +25,7 @@ import {
 import { Download, Filter, X, Search } from 'lucide-react';
 import { getCurrencyOptions, type CurrencyCode } from '@/lib/utils/currency-converter';
 import { cn } from '@/lib/utils';
+import { MAX_SEARCH_LENGTH } from '@/lib/business/wallet/description-search';
 
 interface TransactionFiltersProps {
   filters: {
@@ -41,6 +42,24 @@ interface TransactionFiltersProps {
   defaultCurrency: CurrencyCode;
 }
 
+const SEARCH_PAUSE_MS = 300;
+
+/** Named one by one: the page merges what it is given, so a missing key would keep its old value. */
+const NO_FILTERS: TransactionFiltersProps['filters'] = {
+  transaction_type: undefined,
+  start_date: undefined,
+  end_date: undefined,
+  min_amount: undefined,
+  max_amount: undefined,
+  currency: undefined,
+  search: undefined,
+};
+
+const hasFilter = (filters: TransactionFiltersProps['filters']): boolean =>
+  Boolean(filters.transaction_type || filters.start_date || filters.end_date || filters.currency) ||
+  filters.min_amount !== undefined ||
+  filters.max_amount !== undefined;
+
 export function TransactionFilters({
   filters,
   onFilterChange,
@@ -50,30 +69,32 @@ export function TransactionFilters({
   const [localFilters, setLocalFilters] = useState(filters);
   const [showAdvanced, setShowAdvanced] = useState(false);
 
+  const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(searchTimer.current), []);
+
   const handleApply = () => {
-    onFilterChange(localFilters);
+    clearTimeout(searchTimer.current);
+    onFilterChange({ ...localFilters, search: localFilters.search?.trim() || undefined });
   };
 
   const handleReset = () => {
-    const resetFilters = {};
-    setLocalFilters(resetFilters);
-    onFilterChange(resetFilters);
+    clearTimeout(searchTimer.current);
+    setLocalFilters(NO_FILTERS);
+    onFilterChange(NO_FILTERS);
   };
 
   const handleSearchChange = (value: string) => {
-    const newFilters = { ...localFilters, search: value || undefined };
-    setLocalFilters(newFilters);
-    // Debounced search would be better, but for now apply immediately
-    onFilterChange(newFilters);
+    setLocalFilters({ ...localFilters, search: value || undefined });
+    clearTimeout(searchTimer.current);
+    searchTimer.current = setTimeout(
+      () => onFilterChange({ search: value.trim() || undefined }),
+      SEARCH_PAUSE_MS
+    );
   };
 
-  const hasActiveFilters =
-    localFilters.transaction_type ||
-    localFilters.start_date ||
-    localFilters.end_date ||
-    localFilters.min_amount !== undefined ||
-    localFilters.max_amount !== undefined ||
-    localFilters.currency;
+  // Also while the list is still filtered: emptying the boxes has to be applied too.
+  const hasActiveFilters = hasFilter(localFilters) || hasFilter(filters);
+  const canClear = hasActiveFilters || Boolean(localFilters.search || filters.search);
 
   // Input styling with semantic colors
   const inputStyles = cn(
@@ -94,7 +115,7 @@ export function TransactionFilters({
   return (
     <Card className="bg-card border border-border rounded-xl shadow-sm">
       <CardHeader>
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2">
             <Filter className="h-5 w-5 text-sky-600 dark:text-sky-400" />
             <CardTitle className="text-foreground">Filters</CardTitle>
@@ -109,7 +130,7 @@ export function TransactionFilters({
               <Download className="mr-2 h-4 w-4" />
               Export CSV
             </Button>
-            {hasActiveFilters && (
+            {canClear && (
               <Button
                 variant="ghost"
                 size="sm"
@@ -133,6 +154,7 @@ export function TransactionFilters({
               id="search"
               placeholder="Search transaction descriptions..."
               value={localFilters.search || ''}
+              maxLength={MAX_SEARCH_LENGTH}
               onChange={(e) => handleSearchChange(e.target.value)}
               className={cn(inputStyles, 'pl-10')}
             />
