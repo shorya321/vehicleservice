@@ -79,7 +79,7 @@ describe('GET /api/business/wallet/transactions/stats', () => {
         'get_transaction_statistics',
         {
           p_business_account_id: ACCOUNT_ID,
-          p_start_date: '2026-09-01',
+          p_start_date: '2026-08-31T20:00:00.000Z',
           p_end_date: undefined,
           p_transaction_types: ['refund'],
           p_min_amount: 100,

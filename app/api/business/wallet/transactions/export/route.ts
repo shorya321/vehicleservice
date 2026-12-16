@@ -6,6 +6,26 @@
 import { NextRequest, after } from 'next/server';
 import { requireBusinessOwner, apiError } from '@/lib/business/api-utils';
 import { activityLogger } from '@/lib/business/activity/log';
+import { formatBookingDateTime } from '@/lib/business/utils/timezone';
+import type { Database } from '@/lib/supabase/types';
+import { INVALID_DATE_MESSAGE, readDateRange, transactionsQuery } from '../../_lib/transaction-query';
+
+type WalletTransaction = Database['public']['Tables']['wallet_transactions']['Row'];
+
+const MAX_ROWS = 10000;
+const PAGE_SIZE = 1000;
+
+/** What narrows an export, for the activity log. */
+const FILTERS = [
+  'start_date',
+  'end_date',
+  'transaction_type',
+  'transaction_types',
+  'min_amount',
+  'max_amount',
+  'currency',
+  'search',
+];
 
 /**
  * GET /api/business/wallet/transactions/export
@@ -21,24 +41,33 @@ export const GET = requireBusinessOwner(async (request: NextRequest, user) => {
     // Filters
     const startDate = searchParams.get('start_date');
     const endDate = searchParams.get('end_date');
-    const transactionTypes = searchParams.get('transaction_types'); // Comma-separated
-    const currency = searchParams.get('currency');
-    const limit = Math.min(parseInt(searchParams.get('limit') || '10000'), 10000); // Max 10k
+    const limit = Math.min(parseInt(searchParams.get('limit') || '') || MAX_ROWS, MAX_ROWS);
 
-    // Call export_transactions function
-    const { data: transactions, error } = await supabase.rpc('export_transactions', {
-      p_business_account_id: user.businessAccountId,
-      p_start_date: startDate || undefined,
-      p_end_date: endDate || undefined,
-      p_transaction_types: transactionTypes ? transactionTypes.split(',') : undefined,
-      p_currency: currency || undefined,
-      p_limit: limit,
-    });
+    const dateRange = readDateRange(searchParams);
+    if (!dateRange) return apiError(INVALID_DATE_MESSAGE, 400);
 
-    if (error) {
-      console.error('Error exporting transactions:', error);
-      return apiError('Failed to export transactions', 500);
+    // In pages, because the database API returns at most 1000 rows at a time and would leave the
+    // rest out without an error.
+    const pages: WalletTransaction[][] = [];
+    for (let start = 0; start < limit; start += PAGE_SIZE) {
+      const end = Math.min(start + PAGE_SIZE, limit);
+      const { data, error, count } = await transactionsQuery(
+        supabase,
+        user.businessAccountId,
+        searchParams,
+        dateRange
+      ).range(start, end - 1);
+
+      if (error) {
+        console.error('Error exporting transactions:', error);
+        return apiError('Failed to export transactions', 500);
+      }
+
+      pages.push(data);
+      // Also at the total, because a page that starts past the end is an error.
+      if (data.length < end - start || end >= (count ?? Infinity)) break;
     }
+    const transactions = pages.flat();
 
     // Generate CSV content
     const csvRows: string[] = [];
@@ -58,13 +87,15 @@ export const GET = requireBusinessOwner(async (request: NextRequest, user) => {
       'Original Amount',
       'Original Currency',
       'Exchange Rate',
+      // Last, so the columns of sheets built on earlier files stay where they are.
+      'Local Time',
     ].join(','));
 
     // Data rows
-    for (const tx of transactions || []) {
+    for (const tx of transactions) {
       const row = [
-        tx.transaction_id || '',
-        tx.transaction_date ? new Date(tx.transaction_date).toISOString() : '',
+        tx.id,
+        tx.created_at ? new Date(tx.created_at).toISOString() : '',
         tx.transaction_type || '',
         `"${(tx.description || '').replace(/"/g, '""')}"`, // Escape quotes
         tx.amount || '',
@@ -76,6 +107,7 @@ export const GET = requireBusinessOwner(async (request: NextRequest, user) => {
         tx.original_amount || '',
         tx.original_currency || '',
         tx.exchange_rate || '',
+        formatBookingDateTime(tx.created_at, 'yyyy-MM-dd HH:mm:ss'),
       ];
       csvRows.push(row.join(','));
     }
@@ -104,10 +136,10 @@ export const GET = requireBusinessOwner(async (request: NextRequest, user) => {
     after(
       activityLogger(user, request)('document.transactions_exported', {
         metadata: {
-          count: transactions?.length ?? 0,
+          count: transactions.length,
           period_start: startDate,
           period_end: endDate,
-          filters_applied: Boolean(startDate || endDate || transactionTypes || currency),
+          filters_applied: FILTERS.some((name) => searchParams.get(name)),
         },
       })
     );

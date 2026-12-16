@@ -5,7 +5,7 @@
 
 import { NextRequest } from 'next/server';
 import { requireBusinessOwner, apiSuccess, apiError } from '@/lib/business/api-utils';
-import { descriptionSearchPatterns } from '@/lib/business/wallet/description-search';
+import { INVALID_DATE_MESSAGE, readDateRange, transactionsQuery } from '../_lib/transaction-query';
 
 /**
  * GET /api/business/wallet/transactions
@@ -25,60 +25,23 @@ export const GET = requireBusinessOwner(async (request: NextRequest, user) => {
 
     // Filters
     const transactionType = searchParams.get('transaction_type'); // credit_added, booking_deduction, refund, admin_adjustment
-    const startDate = searchParams.get('start_date'); // ISO date string
-    const endDate = searchParams.get('end_date'); // ISO date string
+    const startDate = searchParams.get('start_date'); // yyyy-MM-dd
+    const endDate = searchParams.get('end_date'); // yyyy-MM-dd
     const minAmount = searchParams.get('min_amount');
     const maxAmount = searchParams.get('max_amount');
     const currency = searchParams.get('currency');
     const searchQuery = searchParams.get('search'); // For description search
     const referenceId = searchParams.get('reference_id'); // For specific booking/reference
 
-    // Build query
-    let query = supabase
-      .from('wallet_transactions')
-      .select('*', { count: 'exact' })
-      .eq('business_account_id', user.businessAccountId)
-      .order('created_at', { ascending: false });
+    const dateRange = readDateRange(searchParams);
+    if (!dateRange) return apiError(INVALID_DATE_MESSAGE, 400);
 
-    // Apply filters
-    if (transactionType) {
-      query = query.eq('transaction_type', transactionType);
-    }
-
-    if (startDate) {
-      query = query.gte('created_at', startDate);
-    }
-
-    if (endDate) {
-      query = query.lte('created_at', endDate);
-    }
-
-    if (minAmount) {
-      query = query.gte('amount', parseFloat(minAmount));
-    }
-
-    if (maxAmount) {
-      query = query.lte('amount', parseFloat(maxAmount));
-    }
-
-    if (currency) {
-      query = query.eq('currency', currency);
-    }
-
-    if (referenceId) {
-      query = query.eq('reference_id', referenceId);
-    }
-
-    // Every word has to appear in the description. Part of the same query, so a search keeps the
-    // other filters, the pages and the row shape the list expects.
-    for (const pattern of descriptionSearchPatterns(searchQuery)) {
-      query = query.filter('description', 'imatch', pattern);
-    }
-
-    // Apply pagination
-    query = query.range(offset, offset + limit - 1);
-
-    const { data: transactions, error, count } = await query;
+    const { data: transactions, error, count } = await transactionsQuery(
+      supabase,
+      user.businessAccountId,
+      searchParams,
+      dateRange
+    ).range(offset, offset + limit - 1);
 
     if (error) {
       console.error('Error fetching transactions:', error);

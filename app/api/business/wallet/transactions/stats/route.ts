@@ -5,6 +5,7 @@
 
 import { NextRequest } from 'next/server';
 import { requireBusinessOwner, apiSuccess, apiError } from '@/lib/business/api-utils';
+import { INVALID_DATE_MESSAGE, readDateRange } from '../../_lib/transaction-query';
 
 /**
  * GET /api/business/wallet/transactions/stats
@@ -25,11 +26,14 @@ export const GET = requireBusinessOwner(async (request: NextRequest, user) => {
     const maxAmount = searchParams.get('max_amount');
     const currency = searchParams.get('currency');
 
+    const dateRange = readDateRange(searchParams);
+    if (!dateRange) return apiError(INVALID_DATE_MESSAGE, 400);
+
     // Call get_transaction_statistics function
     const { data: statistics, error } = await supabase.rpc('get_transaction_statistics', {
       p_business_account_id: user.businessAccountId,
-      p_start_date: startDate || undefined,
-      p_end_date: endDate || undefined,
+      p_start_date: dateRange.from,
+      p_end_date: dateRange.to,
       p_transaction_types: transactionTypes ? transactionTypes.split(',') : undefined,
       p_min_amount: minAmount ? parseFloat(minAmount) : undefined,
       p_max_amount: maxAmount ? parseFloat(maxAmount) : undefined,

@@ -56,6 +56,19 @@ interface TransactionsContentProps {
   businessName: string;
 }
 
+/** Shared by the list and the CSV, so the file always holds what the screen shows. */
+function filterParams(filters: TransactionFiltersState, paging: Record<string, string>): URLSearchParams {
+  const params = new URLSearchParams(paging);
+  if (filters.transaction_type) params.set('transaction_type', filters.transaction_type);
+  if (filters.start_date) params.set('start_date', filters.start_date);
+  if (filters.end_date) params.set('end_date', filters.end_date);
+  if (filters.min_amount !== undefined) params.set('min_amount', String(filters.min_amount));
+  if (filters.max_amount !== undefined) params.set('max_amount', String(filters.max_amount));
+  if (filters.currency) params.set('currency', filters.currency);
+  if (filters.search) params.set('search', filters.search);
+  return params;
+}
+
 export function TransactionsContent({
   businessAccountId,
   displayCurrency,
@@ -83,17 +96,7 @@ export function TransactionsContent({
       setIsLoading(true);
 
       // Build query params
-      const params = new URLSearchParams();
-      params.set('page', String(filters.page));
-      params.set('limit', String(filters.limit));
-
-      if (filters.transaction_type) params.set('transaction_type', filters.transaction_type);
-      if (filters.start_date) params.set('start_date', filters.start_date);
-      if (filters.end_date) params.set('end_date', filters.end_date);
-      if (filters.min_amount !== undefined) params.set('min_amount', String(filters.min_amount));
-      if (filters.max_amount !== undefined) params.set('max_amount', String(filters.max_amount));
-      if (filters.currency) params.set('currency', filters.currency);
-      if (filters.search) params.set('search', filters.search);
+      const params = filterParams(filters, { page: String(filters.page), limit: String(filters.limit) });
 
       const response = await fetch(`/api/business/wallet/transactions?${params.toString()}`, { signal });
       const result = await response.json();
@@ -140,13 +143,7 @@ export function TransactionsContent({
       toast.info('Preparing export...');
 
       // Build query params
-      const params = new URLSearchParams();
-
-      if (filters.transaction_type) params.set('transaction_types', filters.transaction_type);
-      if (filters.start_date) params.set('start_date', filters.start_date);
-      if (filters.end_date) params.set('end_date', filters.end_date);
-      if (filters.currency) params.set('currency', filters.currency);
-      params.set('limit', '10000'); // Max export limit
+      const params = filterParams(filters, { limit: '10000' }); // Max export limit
 
       const response = await fetch(`/api/business/wallet/transactions/export?${params.toString()}`);
 
