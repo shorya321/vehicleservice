@@ -6,7 +6,7 @@
  */
 
 import { bookingTodayAsCalendarDate } from '@/lib/business/utils/timezone'
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -69,6 +69,9 @@ export function EditDateTimeModal({
   onSuccess,
 }: EditDateTimeModalProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // Saved, and waiting for the page behind to reload with the new time.
+  const [isRefreshing, startRefresh] = useTransition();
+  const isBusy = isSubmitting || isRefreshing;
   // The reschedule cutoff until the booking's own lead time arrives; the server checks both.
   const [leadMinutes, setLeadMinutes] = useState(MODIFICATION_CUTOFF_HOURS * 60);
   const floor = usePickupFloor(leadMinutes);
@@ -104,6 +107,16 @@ export function EditDateTimeModal({
     },
   });
 
+  // The form outlives the window, so start each opening from the booking itself. Only on opening:
+  // a page refresh behind the open window must not wipe what is being typed.
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    if (open && !wasOpen.current) {
+      form.reset({ pickup_datetime: currentDatetimeLocal, reason: '' });
+    }
+    wasOpen.current = open;
+  }, [open, currentDatetimeLocal, form]);
+
   async function onSubmit(values: FormData) {
     setIsSubmitting(true);
 
@@ -132,8 +145,12 @@ export function EditDateTimeModal({
         description: 'The pickup date and time has been updated successfully.',
       });
 
-      onOpenChange(false);
-      onSuccess?.();
+      // One transition, so the window closes when the new time is on the page. Closing sooner
+      // would let it be reopened, and resubmitted, with the old time.
+      startRefresh(() => {
+        onSuccess?.();
+        onOpenChange(false);
+      });
     } catch (error) {
       console.error('Failed to update booking datetime:', error);
       toast.error('Error', {
@@ -145,7 +162,12 @@ export function EditDateTimeModal({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!isRefreshing) onOpenChange(next);
+      }}
+    >
       <DialogContent className="sm:max-w-[500px]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -266,12 +288,12 @@ export function EditDateTimeModal({
                 type="button"
                 variant="outline"
                 onClick={() => onOpenChange(false)}
-                disabled={isSubmitting}
+                disabled={isBusy}
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={isSubmitting}>
-                {isSubmitting ? (
+              <Button type="submit" disabled={isBusy}>
+                {isBusy ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                     Updating...

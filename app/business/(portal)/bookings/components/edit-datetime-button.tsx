@@ -6,6 +6,7 @@
  */
 
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Pencil, Clock } from 'lucide-react';
 import { Button } from '@/components/business/ui/button';
 import {
@@ -25,7 +26,6 @@ interface EditDateTimeButtonProps {
   bookingNumber: string;
   bookingStatus: string;
   pickupDatetime: string;
-  onSuccess?: () => void;
   variant?: 'default' | 'outline' | 'ghost' | 'icon';
   size?: 'default' | 'sm' | 'lg' | 'icon';
 }
@@ -35,10 +35,10 @@ export function EditDateTimeButton({
   bookingNumber,
   bookingStatus,
   pickupDatetime,
-  onSuccess,
   variant = 'outline',
   size = 'sm',
 }: EditDateTimeButtonProps) {
+  const router = useRouter();
   const [isModalOpen, setIsModalOpen] = useState(false);
 
   const canModify = canModifyBookingDateTime({
@@ -79,7 +79,7 @@ export function EditDateTimeButton({
           bookingId={bookingId}
           bookingNumber={bookingNumber}
           currentDatetime={pickupDatetime}
-          onSuccess={onSuccess}
+          onSuccess={() => router.refresh()}
         />
       </TooltipProvider>
     );
@@ -118,7 +118,7 @@ export function EditDateTimeButton({
         bookingId={bookingId}
         bookingNumber={bookingNumber}
         currentDatetime={pickupDatetime}
-        onSuccess={onSuccess}
+        onSuccess={() => router.refresh()}
       />
     </>
   );
