@@ -54,7 +54,7 @@ export function TransactionsStats({
   // Read one by one: the statistics ignore the search text and the page, so those must not reload them.
   const { start_date, end_date, transaction_type, min_amount, max_amount, currency: currencyFilter } = filters;
 
-  const loadStatistics = useCallback(async () => {
+  const loadStatistics = useCallback(async (signal: AbortSignal) => {
     try {
       setIsLoading(true);
 
@@ -68,27 +68,36 @@ export function TransactionsStats({
       if (max_amount !== undefined) params.set('max_amount', String(max_amount));
       if (currencyFilter) params.set('currency', currencyFilter);
 
-      const response = await fetch(`/api/business/wallet/transactions/stats?${params.toString()}`);
-      const data = await response.json();
+      const response = await fetch(`/api/business/wallet/transactions/stats?${params.toString()}`, { signal });
+      const result = await response.json();
+      if (signal.aborted) return;
 
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to load statistics');
+        throw new Error(result.error || 'Failed to load statistics');
       }
 
-      setStatistics(data.statistics);
+      // Unwrap the { data } wrapper from apiSuccess()
+      setStatistics(result.data.statistics);
     } catch (error) {
+      if (signal.aborted) return;
+      // Totals from the previous filters would be wrong under the new ones.
+      setStatistics(null);
       console.error('Error loading statistics:', error);
       toast.error('Failed to load statistics');
     } finally {
-      setIsLoading(false);
+      if (!signal.aborted) setIsLoading(false);
     }
   }, [start_date, end_date, transaction_type, min_amount, max_amount, currencyFilter]);
 
+  // Newer filters drop the request before them, so a late answer cannot replace theirs.
   useEffect(() => {
-    loadStatistics();
+    const controller = new AbortController();
+    loadStatistics(controller.signal);
+    return () => controller.abort();
   }, [loadStatistics]);
 
-  if (isLoading) {
+  // Later loads keep the card, dimmed, so the page below does not jump on every filter.
+  if (isLoading && !statistics) {
     return (
       <Card className="bg-card border border-border rounded-xl shadow-sm">
         <CardContent className="flex items-center justify-center py-12">
@@ -115,7 +124,10 @@ export function TransactionsStats({
     isMixedCurrency ? amount : convertForDisplay(amount, sourceCurrency, displayCurrency, exchangeRates);
 
   return (
-    <Card className="bg-card border border-border rounded-xl shadow-sm">
+    <Card
+      aria-busy={isLoading}
+      className={cn('bg-card border border-border rounded-xl shadow-sm transition-opacity', isLoading && 'opacity-50')}
+    >
       <CardHeader>
         <div className="flex items-center justify-between">
           <div>
@@ -138,8 +150,9 @@ export function TransactionsStats({
         </div>
       </CardHeader>
       <CardContent>
-        {/* Main Stats Row */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        {/* Main Stats Row. Four across only where an amount in the millions still fits its box;
+            tablets and the narrowest phones drop the icons for the same reason. */}
+        <div className="grid grid-cols-1 md:grid-cols-2 min-[1440px]:grid-cols-4 gap-4">
           {/* Total Transactions - Gold */}
           <motion.div
             whileHover={prefersReducedMotion ? undefined : { y: -2 }}
@@ -149,14 +162,14 @@ export function TransactionsStats({
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-xs text-muted-foreground uppercase tracking-wider">Total Transactions</p>
-                <p className="text-2xl font-bold text-primary">
+                <p className="text-xl sm:text-2xl md:text-lg lg:text-2xl min-[1440px]:text-xl font-bold text-primary">
                   {statistics.total_transactions}
                 </p>
               </div>
               <motion.div
                 whileHover={prefersReducedMotion ? undefined : { scale: 1.1 }}
                 transition={{ type: 'spring', stiffness: 400, damping: 20 }}
-                className="h-10 w-10 rounded-xl bg-primary/10 flex items-center justify-center"
+                className="h-10 w-10 shrink-0 rounded-xl bg-primary/10 hidden min-[360px]:flex md:hidden lg:flex items-center justify-center"
               >
                 <Activity className="h-5 w-5 text-primary" />
               </motion.div>
@@ -172,14 +185,14 @@ export function TransactionsStats({
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-xs text-muted-foreground uppercase tracking-wider">Total Credits</p>
-                <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+                <p className="text-xl sm:text-2xl md:text-lg lg:text-2xl min-[1440px]:text-xl font-bold text-emerald-600 dark:text-emerald-400">
                   {formatCurrency(toDisplay(statistics.total_credits), currency)}
                 </p>
               </div>
               <motion.div
                 whileHover={prefersReducedMotion ? undefined : { scale: 1.1 }}
                 transition={{ type: 'spring', stiffness: 400, damping: 20 }}
-                className="h-10 w-10 rounded-xl bg-emerald-500/10 flex items-center justify-center"
+                className="h-10 w-10 shrink-0 rounded-xl bg-emerald-500/10 hidden min-[360px]:flex md:hidden lg:flex items-center justify-center"
               >
                 <TrendingUp className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
               </motion.div>
@@ -195,14 +208,14 @@ export function TransactionsStats({
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-xs text-muted-foreground uppercase tracking-wider">Total Debits</p>
-                <p className="text-2xl font-bold text-red-600 dark:text-red-400">
+                <p className="text-xl sm:text-2xl md:text-lg lg:text-2xl min-[1440px]:text-xl font-bold text-red-600 dark:text-red-400">
                   {formatCurrency(toDisplay(statistics.total_debits), currency)}
                 </p>
               </div>
               <motion.div
                 whileHover={prefersReducedMotion ? undefined : { scale: 1.1 }}
                 transition={{ type: 'spring', stiffness: 400, damping: 20 }}
-                className="h-10 w-10 rounded-xl bg-red-500/10 flex items-center justify-center"
+                className="h-10 w-10 shrink-0 rounded-xl bg-red-500/10 hidden min-[360px]:flex md:hidden lg:flex items-center justify-center"
               >
                 <TrendingDown className="h-5 w-5 text-red-600 dark:text-red-400" />
               </motion.div>
@@ -220,7 +233,7 @@ export function TransactionsStats({
                 <p className="text-xs text-muted-foreground uppercase tracking-wider">Net Amount</p>
                 <p
                   className={cn(
-                    'text-2xl font-bold',
+                    'text-xl sm:text-2xl md:text-lg lg:text-2xl min-[1440px]:text-xl font-bold',
                     statistics.net_amount >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'
                   )}
                 >
@@ -230,7 +243,7 @@ export function TransactionsStats({
               <motion.div
                 whileHover={prefersReducedMotion ? undefined : { scale: 1.1 }}
                 transition={{ type: 'spring', stiffness: 400, damping: 20 }}
-                className="h-10 w-10 rounded-xl bg-sky-500/10 flex items-center justify-center"
+                className="h-10 w-10 shrink-0 rounded-xl bg-sky-500/10 hidden min-[360px]:flex md:hidden lg:flex items-center justify-center"
               >
                 <Banknote className="h-5 w-5 text-sky-600 dark:text-sky-400" />
               </motion.div>
@@ -238,8 +251,9 @@ export function TransactionsStats({
           </motion.div>
         </div>
 
-        {/* Additional Stats Row */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4">
+        {/* Additional Stats Row. Left out on phones, like the breakdown by type: the whole card
+            is taller than the screen there and would bury the filters and the list. */}
+        <div className="hidden md:grid md:grid-cols-2 lg:grid-cols-3 gap-4 mt-4">
           <motion.div
             whileHover={prefersReducedMotion ? undefined : { y: -2 }}
             transition={{ duration: 0.3, ease: [0.25, 0.1, 0.25, 1] }}
@@ -276,7 +290,7 @@ export function TransactionsStats({
 
         {/* Breakdown by Type */}
         {statistics.by_type && Object.keys(statistics.by_type).length > 0 && (
-          <div className="mt-6">
+          <div className="mt-6 hidden md:block">
             <h3 className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-3">
               Breakdown by Type
             </h3>
@@ -295,7 +309,7 @@ export function TransactionsStats({
                     {data.count}
                   </p>
                   <p className="text-sm text-muted-foreground">
-                    {formatCurrency(data.total_amount, currency)}
+                    {formatCurrency(toDisplay(data.total_amount), currency)}
                   </p>
                 </motion.div>
               ))}

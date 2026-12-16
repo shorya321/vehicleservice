@@ -3,7 +3,6 @@
  * Comprehensive statistics for wallet transactions
  */
 
-import { bookingDaysAgoUtc } from '@/lib/business/utils/timezone';
 import { NextRequest } from 'next/server';
 import { requireBusinessOwner, apiSuccess, apiError } from '@/lib/business/api-utils';
 
@@ -42,40 +41,8 @@ export const GET = requireBusinessOwner(async (request: NextRequest, user) => {
       return apiError('Failed to fetch statistics', 500);
     }
 
-    // Get monthly trends
-    const { data: monthlyTrends, error: monthlyError } = await supabase
-      .from('monthly_transaction_summary')
-      .select('*')
-      .eq('business_account_id', user.businessAccountId)
-      .order('month', { ascending: false })
-      .limit(12); // Last 12 months
-
-    if (monthlyError) {
-      console.error('Error fetching monthly trends:', monthlyError);
-    }
-
-    // Get daily trends (last 30 Dubai days).
-    // The `day` column is a bucket, so the boundary has to be a day boundary
-    // too rather than "this instant, 30 days ago".
-    const thirtyDaysAgo = bookingDaysAgoUtc(30);
-
-    const { data: dailyTrends, error: dailyError } = await supabase
-      .from('daily_transaction_summary')
-      .select('*')
-      .eq('business_account_id', user.businessAccountId)
-      .gte('day', thirtyDaysAgo.toISOString())
-      .order('day', { ascending: false });
-
-    if (dailyError) {
-      console.error('Error fetching daily trends:', dailyError);
-    }
-
     return apiSuccess({
       statistics: statistics || {},
-      trends: {
-        monthly: monthlyTrends || [],
-        daily: dailyTrends || [],
-      },
       filters: {
         startDate,
         endDate,
