@@ -1,0 +1,25 @@
+-- Undo: puts the five functions back exactly as they were before.
+-- Reopens the gap described in the migration. Use only if quotations or the admin
+-- Businesses page stop working.
+
+alter function public.set_quotation_number() security invoker;
+
+grant execute on function
+  public.generate_quotation_number(uuid),
+  public.check_low_balance_alert(uuid),
+  public.record_wallet_notification(uuid, varchar, varchar, varchar, text, text, jsonb),
+  public.update_notification_status(uuid, varchar, text)
+to authenticated;
+
+create or replace function public.get_business_booking_counts()
+returns table(business_account_id uuid, total_bookings bigint)
+language sql
+security definer
+set search_path to 'public'
+as $function$
+  SELECT
+    business_account_id,
+    COUNT(*) as total_bookings
+  FROM business_bookings
+  GROUP BY business_account_id;
+$function$;
