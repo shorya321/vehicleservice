@@ -1,0 +1,16 @@
+-- UNDO for trip_activity_pickup_timezone. Puts the UTC pickup line back.
+-- The 8 corrected log entries are left corrected: the old text was wrong.
+--
+do $m$
+declare
+  v_def text := pg_get_functiondef('public.create_business_trip_with_wallet_deduction'::regproc);
+  v_new text;
+begin
+  v_new := replace(v_def, 'to_char(v_first_pickup AT TIME ZONE platform_timezone(), ''DD Mon YYYY at HH24:MI'')', 'to_char(v_first_pickup, ''DD Mon YYYY at HH24:MI'')');
+  if v_new = v_def then
+    raise exception 'corrected pickup line not found, nothing changed';
+  end if;
+  execute v_new;
+end
+$m$;
+
