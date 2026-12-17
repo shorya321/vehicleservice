@@ -31,6 +31,8 @@ interface TripEmailInput {
   trip: PricedBusinessTrip;
   bookingIds: string[];
   groupNumber: string | null;
+  /** False for a converted quotation, where the business tells the passenger itself. */
+  emailPassenger?: boolean;
 }
 
 const withAddress = (name: string | null, address: string): string =>
@@ -46,7 +48,7 @@ const timeOnly = (iso: string): string =>
   new Date(iso).toLocaleTimeString('en-US', { timeZone: getBookingTimezone(), hour: '2-digit', minute: '2-digit' });
 
 export async function sendTripCreatedEmails(input: TripEmailInput): Promise<void> {
-  const { supabase, user, body, trip, bookingIds, groupNumber } = input;
+  const { supabase, user, body, trip, bookingIds, groupNumber, emailPassenger = true } = input;
 
   try {
     const [{ data: rows }, { data: account }] = await Promise.all([
@@ -140,26 +142,28 @@ export async function sendTripCreatedEmails(input: TripEmailInput): Promise<void
       trip: ownerTrip,
     }).catch((err: unknown) => console.error('Failed to send trip confirmation email:', err)));
 
-    sends.push(sendBusinessCustomerBookingConfirmationEmail({
-      businessAccountId: user.businessAccountId,
-      customerName: body.customer_name,
-      customerEmail: body.customer_email,
-      customerPhone: body.customer_phone,
-      businessName: account.business_name,
-      bookingNumber: first.booking_number,
-      tripNumber: first.trip_number,
-      pickupLocation,
-      dropoffLocation,
-      pickupDateTime: dateTime(lead.pickup_datetime),
-      vehicleType,
-      passengerCount: body.passenger_count,
-      adults: body.adults,
-      children: body.children,
-      infants: body.infants,
-      referenceNumber: body.reference_number,
-      extras,
-      trip: baseTrip,
-    }).catch((err: unknown) => console.error('Failed to send customer trip confirmation email:', err)));
+    if (emailPassenger) {
+      sends.push(sendBusinessCustomerBookingConfirmationEmail({
+        businessAccountId: user.businessAccountId,
+        customerName: body.customer_name,
+        customerEmail: body.customer_email,
+        customerPhone: body.customer_phone,
+        businessName: account.business_name,
+        bookingNumber: first.booking_number,
+        tripNumber: first.trip_number,
+        pickupLocation,
+        dropoffLocation,
+        pickupDateTime: dateTime(lead.pickup_datetime),
+        vehicleType,
+        passengerCount: body.passenger_count,
+        adults: body.adults,
+        children: body.children,
+        infants: body.infants,
+        referenceNumber: body.reference_number,
+        extras,
+        trip: baseTrip,
+      }).catch((err: unknown) => console.error('Failed to send customer trip confirmation email:', err)));
+    }
 
     const adminTrip: EmailTripDetails = {
       tripType: body.trip_type,

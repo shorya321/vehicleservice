@@ -20,7 +20,7 @@ const read = (path: string): string => readFileSync(join(root, path), 'utf8');
 /** Every site that must reach the booking's creator, and the fan-out it must use. */
 const TRIGGER_SITES: Array<[path: string, notify: string]> = [
   ['app/api/business/bookings/route.ts', 'notifyBusinessBookingCreated'],
-  ['app/api/business/quotations/[id]/convert/route.ts', 'notifyBusinessBookingCreated'],
+  ['app/api/business/quotations/[id]/convert/conversion-notices.ts', 'notifyBusinessBookingCreated'],
   ['app/api/business/bookings/[id]/cancel/route.ts', 'notifyBusinessBookingCancelled'],
   // The two portal delete routes are deliberately absent. Deleting is an internal
   // tidy-up, not a cancellation, and reusing the cancellation fan-out for it mailed

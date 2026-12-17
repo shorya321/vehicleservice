@@ -116,8 +116,8 @@ export async function priceQuotationTrip(
 }
 
 /**
- * A converted trip, with what the wizard's trip email needs, so the passenger and the business
- * get the same single confirmation per trip a wizard booking sends.
+ * A converted trip, with what the wizard's trip email needs, so the business and the platform
+ * admin get the same single confirmation per trip a wizard booking sends. The passenger gets none.
  */
 export interface ConvertedTripLine extends QuotationConversionLineResult {
   email?: {

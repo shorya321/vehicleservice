@@ -20,12 +20,17 @@ export interface BusinessBookingEmailDetails {
   tripNumber?: string;
   customerName: string;
   customerEmail: string | null;
+  customerPhone: string | null;
   businessName: string;
   businessEmail: string | null;
   pickupLocation: string;
   dropoffLocation: string;
   pickupDateTime: string;
+  /** Date and time apart, for the admin template's separate rows. */
+  pickupDate: string;
+  pickupTime: string;
   vehicleType: string;
+  vehicleCategory: string;
   passengerCount: number;
   adults?: number;
   children?: number;
@@ -47,19 +52,22 @@ export async function loadBusinessBookingEmailDetails(
 ): Promise<BusinessBookingEmailDetails | null> {
   const admin = createAdminClient();
 
-  const { data } = await admin
+  const { data, error } = await admin
     .from('business_bookings')
     .select(
-      `id, booking_number, trip_number, customer_name, customer_email,
+      `id, booking_number, trip_number, customer_name, customer_email, customer_phone,
        pickup_address, dropoff_address, pickup_datetime, business_account_id,
        passenger_count, adults, children, infants,
        total_price, wallet_deduction_amount,
        from_location:from_location_id(name),
        to_location:to_location_id(name),
-       vehicle_type:vehicle_type_id(name)`
+       vehicle_type:vehicle_type_id(name, category:vehicle_categories!category_id(name))`
     )
     .eq('id', bookingId)
     .maybeSingle();
+
+  // Without this a failed read looks like a deleted booking, and its emails vanish unnoticed.
+  if (error) console.error(`[booking emails] could not load booking ${bookingId}:`, error.message);
 
   const row = data as any;
   if (!row?.business_account_id) return null;
@@ -77,6 +85,7 @@ export async function loadBusinessBookingEmailDetails(
     tripNumber: row.trip_number || undefined,
     customerName: row.customer_name || 'Customer',
     customerEmail: row.customer_email || null,
+    customerPhone: row.customer_phone || null,
     businessName: (account as any)?.business_name || 'Business',
     businessEmail: (account as any)?.business_email || null,
     pickupLocation: withAddress(row.from_location?.name, row.pickup_address),
@@ -86,7 +95,16 @@ export async function loadBusinessBookingEmailDetails(
       dateStyle: 'full',
       timeStyle: 'short',
     }),
+    pickupDate: new Date(row.pickup_datetime).toLocaleDateString('en-US', {
+      timeZone: getBookingTimezone(),
+      weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
+    }),
+    pickupTime: new Date(row.pickup_datetime).toLocaleTimeString('en-US', {
+      timeZone: getBookingTimezone(),
+      hour: '2-digit', minute: '2-digit',
+    }),
     vehicleType: row.vehicle_type?.name || 'Vehicle',
+    vehicleCategory: row.vehicle_type?.category?.name || 'Vehicle',
     passengerCount: row.passenger_count ?? 1,
     adults: row.adults ?? undefined,
     children: row.children ?? undefined,

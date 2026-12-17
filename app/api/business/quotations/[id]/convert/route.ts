@@ -10,14 +10,6 @@
 
 import { after, type NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { loadBusinessBookingEmailDetails } from '@/lib/business/email/booking-details';
-import { getAppUrl } from '@/lib/business/email/platform';
-import { sendBusinessCustomerBookingConfirmationEmail } from '@/lib/business/email/services/business-emails';
-import { notifyBusinessBookingCreated } from '@/lib/business/email/notify';
-import {
-  buildBusinessSideRecipients,
-  loadBookingCreatorById,
-} from '@/lib/business/email/recipients';
 import { requireBusinessAuth, apiError, apiSuccess } from '@/lib/business/api-utils';
 import {
   quotationConvertSchema,
@@ -34,7 +26,7 @@ import { convertQuotationItem } from '@/lib/business/quotations/convert-item';
 import { convertQuotationTrip, isTripConversion } from '@/lib/business/quotations/convert-trip';
 import { getBusinessTripSettings } from '@/lib/business/trips/settings-server';
 import type { ConvertedTripLine } from '@/lib/business/quotations/convert-trip';
-import { sendTripCreatedEmails } from '../../../bookings/trips/trip-emails';
+import { sendConversionNotices } from './conversion-notices';
 import { normalizeQuotationStatus, canConvert, isLineConverted } from '@/lib/business/quotations/status';
 import { activityLogger } from '@/lib/business/activity/log';
 import type {
@@ -424,7 +416,7 @@ export const POST = requireBusinessAuth(async (
     const results: QuotationConversionLineResult[] = [];
     // Read once for the run, and only when a trip needs it. Preflight just checked the same rules.
     const tripSettings = pending.some(isTripConversion) ? await getBusinessTripSettings(admin) : null;
-    /** Trips converted in this run, kept apart: they get the wizard's one email per trip. */
+    /** Trips converted in this run, kept apart: they get the wizard's one email set per trip. */
     const convertedTrips: NonNullable<ConvertedTripLine['email']>[] = [];
     const convertedTripItems = new Set<string>();
     // Trips whose stored vehicle was switched in this run, so the header totals can follow.
@@ -488,6 +480,26 @@ export const POST = requireBusinessAuth(async (
       if (result.status === 'failed') break;
     }
 
+    // Tell the business and the platform admin about every booking this created.
+    //
+    // A promise, not a callback: after(callback) waits for the response to close, and when the
+    // person left the page during a long conversion that has already happened, so the callback
+    // never ran and every email was lost. after(promise) starts now and only keeps the server
+    // alive until the emails are out. Not awaited, so the response is not held up.
+    //
+    // 'converted' only. A trip found to be already converted was announced by the run that
+    // booked it.
+    after(
+      sendConversionNotices({
+        admin,
+        user,
+        trips: convertedTrips,
+        bookingIds: results
+          .filter((r) => r.status === 'converted' && r.bookingId && !convertedTripItems.has(r.itemId))
+          .map((r) => r.bookingId as string),
+      })
+    );
+
     if (anySwapped) {
       await refreshQuotationTotals(admin, id);
     }
@@ -514,9 +526,8 @@ export const POST = requireBusinessAuth(async (
     // point, so a lookup cannot influence conversion or payment. On any failure
     // the list falls back to booking numbers, which is what it held before.
     //
-    // Deliberately not newBookingIds: that one is 'converted' only and belongs
-    // to the confirmation emails below. This covers 'already_converted' too, so
-    // re-running a partial conversion still lists trip numbers.
+    // Unlike the confirmation emails above, this covers 'already_converted' too,
+    // so re-running a partial conversion still lists trip numbers.
     const refIds = results
       .filter((r) => r.status !== 'failed' && r.bookingId)
       .map((r) => r.bookingId as string);
@@ -547,101 +558,6 @@ export const POST = requireBusinessAuth(async (
           .filter(Boolean),
       },
     });
-
-    // Tell the passenger and the business about every booking this created.
-    //
-    // Converting a quotation is a second booking channel, and it sent nothing at all: the
-    // portal create route emails the passenger, the owner and the platform admin, while a
-    // booking born from a quotation reached its passenger in silence even though the
-    // quotation carried their address all along.
-    //
-    // Inside after() and never awaited, matching the create route: the money has already
-    // moved and an unreachable mail server must not turn a completed conversion into a
-    // failed one.
-    // One way keeps its per-booking emails below. A round trip, multi-city or hourly trip gets
-    // the wizard's single trip email instead, so the passenger hears once per trip, not per journey.
-    const newBookingIds = results
-      .filter((r) => r.status === 'converted' && r.bookingId && !convertedTripItems.has(r.itemId))
-      .map((r) => r.bookingId as string);
-    if (convertedTrips.length > 0) {
-      after(async () => {
-        for (const trip of convertedTrips) {
-          await sendTripCreatedEmails({ supabase: admin, user, ...trip });
-        }
-      });
-    }
-
-    if (newBookingIds.length > 0) {
-      after(async () => {
-        // Every booking in this batch carries the same created_by_user_id, so one lookup
-        // covers the loop.
-        const creator = await loadBookingCreatorById(user.businessId);
-
-        for (const bookingId of newBookingIds) {
-          try {
-            const details = await loadBusinessBookingEmailDetails(bookingId);
-            if (!details) continue;
-
-            if (details.customerEmail) {
-              await sendBusinessCustomerBookingConfirmationEmail({
-                businessAccountId: details.businessAccountId,
-                customerName: details.customerName,
-                customerEmail: details.customerEmail,
-                businessName: details.businessName,
-                bookingNumber: details.bookingNumber,
-                tripNumber: details.tripNumber,
-                pickupLocation: details.pickupLocation,
-                dropoffLocation: details.dropoffLocation,
-                pickupDateTime: details.pickupDateTime,
-                vehicleType: details.vehicleType,
-                passengerCount: details.passengerCount,
-                adults: details.adults,
-                children: details.children,
-                infants: details.infants,
-              });
-            } else {
-              // Matches the create route: a quotation without a customer address is legal,
-              // so this is worth noticing but not worth failing over.
-              console.warn(
-                `[quotation-convert] booking ${details.bookingNumber} has no customer email, skipping passenger confirmation`
-              );
-            }
-
-            // The whole batch was converted by one person, so the creator is resolved
-            // once above the loop rather than per trip.
-            await notifyBusinessBookingCreated(
-              buildBusinessSideRecipients({
-                ownerEmail: details.businessEmail,
-                ownerName: details.businessName,
-                creator,
-              }),
-              {
-                businessAccountId: details.businessAccountId,
-                businessName: details.businessName,
-                bookingNumber: details.bookingNumber,
-                tripNumber: details.tripNumber,
-                customerName: details.customerName,
-                pickupLocation: details.pickupLocation,
-                dropoffLocation: details.dropoffLocation,
-                pickupDateTime: details.pickupDateTime,
-                vehicleType: details.vehicleType,
-                passengerCount: details.passengerCount,
-                adults: details.adults,
-                children: details.children,
-                infants: details.infants,
-                totalPrice: details.totalPrice,
-                currency: details.currency,
-                walletDeducted: details.walletDeducted,
-                newBalance: details.newBalance,
-                bookingUrl: `${getAppUrl()}/business/bookings/${details.bookingId}`,
-              }
-            );
-          } catch (emailError) {
-            console.error(`[quotation-convert] email failed for booking ${bookingId}:`, emailError);
-          }
-        }
-      });
-    }
 
     return apiSuccess({
       success: allDone,
