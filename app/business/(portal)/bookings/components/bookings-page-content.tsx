@@ -20,7 +20,6 @@ import {
   ChevronRight,
   ChevronLeft,
   Filter,
-  TrendingUp,
   Clock,
   CheckCircle2,
   Banknote,
@@ -539,10 +538,9 @@ export function BookingsPageContent({
                   {totalCount}
                 </p>
                 {totalCount > 0 ? (
-                  <div className="flex items-center gap-1 mt-2 text-xs font-medium text-emerald-600 dark:text-emerald-400">
-                    <TrendingUp className="h-3.5 w-3.5" />
-                    <span>+12% from last month</span>
-                  </div>
+                  <p className="text-xs text-muted-foreground mt-2">
+                    All time
+                  </p>
                 ) : (
                   <p className="text-xs text-muted-foreground mt-2">
                     No bookings yet

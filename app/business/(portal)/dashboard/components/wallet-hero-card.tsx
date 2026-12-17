@@ -29,36 +29,20 @@ interface WalletHeroCardProps {
   /** walletBalance converted into displayCurrency. Display only. */
   displayBalance: number;
   displayCurrency: string;
+  /** Recent balances, oldest first, from walletBalanceTrend. Empty draws no graph. */
+  balanceHistory: number[];
   className?: string;
-}
-
-// Generate sample chart data based on real values
-function generateChartData(baseValue: number, points: number = 7): number[] {
-  const data: number[] = [];
-  let current = baseValue * 0.6;
-
-  for (let i = 0; i < points; i++) {
-    const variation = (Math.random() - 0.3) * (baseValue * 0.2);
-    current = Math.max(0, current + variation);
-    data.push(Math.round(current));
-  }
-
-  // Ensure last value trends toward current
-  data[data.length - 1] = baseValue;
-  return data;
 }
 
 export function WalletHeroCard({
   walletBalance,
   displayBalance,
   displayCurrency,
+  balanceHistory,
   className,
 }: WalletHeroCardProps) {
   const prefersReducedMotion = useReducedMotion();
   const showAedReference = displayCurrency !== BUSINESS_BASE_CURRENCY;
-
-  // Chart data for wallet sparkline
-  const revenueChartData = generateChartData(walletBalance / 100 || 50);
 
   const itemVariants: Variants = {
     hidden: { opacity: 0, y: 12 },
@@ -123,7 +107,7 @@ export function WalletHeroCard({
 
             <div className="hidden sm:block">
               <Sparkline
-                data={revenueChartData}
+                data={balanceHistory}
                 width={160}
                 height={70}
                 color="hsl(var(--primary))"

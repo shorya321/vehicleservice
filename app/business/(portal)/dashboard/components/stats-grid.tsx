@@ -44,7 +44,6 @@ export function StatsGrid({
       value: monthlyBookings,
       subtitle: 'This month',
       icon: <BarChart3 className="h-4 w-4" />,
-      trend: monthlyBookings > 0 ? { value: 12, isPositive: true } : undefined,
       iconBgColor: 'bg-amber-500/20 text-amber-600 dark:text-amber-400',
       valueColor: 'text-amber-600 dark:text-amber-400',
     },
@@ -92,7 +91,6 @@ export function StatsGrid({
             value={stat.value}
             subtitle={stat.subtitle}
             icon={stat.icon}
-            trend={stat.trend}
             iconBgColor={stat.iconBgColor}
             valueColor={stat.valueColor}
           />

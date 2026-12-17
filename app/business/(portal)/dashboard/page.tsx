@@ -6,6 +6,7 @@
  */
 
 import { startOfBookingMonthUtc } from '@/lib/business/utils/timezone';
+import { dashboardGreeting, walletBalanceTrend } from './dashboard-figures';
 import { Metadata } from 'next';
 import { createClient } from '@/lib/supabase/server';
 import { getExchangeRates } from '@/lib/currency/server';
@@ -71,6 +72,23 @@ export default async function BusinessDashboardPage() {
   const displayBalance = isOwner
     ? convertFromAed(walletBalance, displayCurrency, await getExchangeRates())
     : 0;
+
+  // The wallet graph: the balance after each of the latest transactions. Owner only, like the
+  // balance itself. A failed read draws no graph rather than an invented one.
+  let balanceHistory: number[] = [];
+  if (isOwner) {
+    const { data: balanceRows, error: balanceError } = await supabase
+      .from('wallet_transactions')
+      .select('balance_after')
+      .eq('business_account_id', businessAccountId)
+      .order('created_at', { ascending: false })
+      .limit(7);
+    if (balanceError) console.error('Failed to load wallet balance history:', balanceError.message);
+    balanceHistory = walletBalanceTrend(
+      (balanceRows ?? []).map((row) => Number(row.balance_after)),
+      walletBalance
+    );
+  }
 
   // Every tile below is scoped to this member. Owners see the whole business;
   // staff see only the bookings they created, so their tiles agree with the
@@ -153,6 +171,8 @@ export default async function BusinessDashboardPage() {
       walletBalance={walletBalance}
       displayBalance={displayBalance}
       displayCurrency={displayCurrency}
+      balanceHistory={balanceHistory}
+      greeting={dashboardGreeting()}
       totalBookings={totalBookings || 0}
       pendingBookings={pendingBookings || 0}
       completedBookings={completedBookings || 0}

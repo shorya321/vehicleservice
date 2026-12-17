@@ -37,6 +37,10 @@ interface DashboardContentProps {
   /** walletBalance converted into displayCurrency. Display only. */
   displayBalance: number;
   displayCurrency: string;
+  /** Recent wallet balances for the graph, oldest first. Empty for staff. */
+  balanceHistory: number[];
+  /** Worked out on the server in the operating timezone. */
+  greeting: string;
   totalBookings: number;
   pendingBookings: number;
   completedBookings: number;
@@ -52,6 +56,8 @@ export function DashboardContent({
   walletBalance,
   displayBalance,
   displayCurrency,
+  balanceHistory,
+  greeting,
   totalBookings,
   pendingBookings,
   completedBookings,
@@ -61,14 +67,6 @@ export function DashboardContent({
   isOwner,
 }: DashboardContentProps) {
   const prefersReducedMotion = useReducedMotion();
-
-  // Get current time of day for greeting
-  const getGreeting = () => {
-    const hour = new Date().getHours();
-    if (hour < 12) return 'Good morning';
-    if (hour < 17) return 'Good afternoon';
-    return 'Good evening';
-  };
 
   const containerVariants = {
     hidden: { opacity: 0 },
@@ -85,7 +83,7 @@ export function DashboardContent({
     <div className="pb-12 space-y-6">
       {/* Header Section */}
       <DashboardHeader
-        greeting={getGreeting()}
+        greeting={greeting}
         businessName={businessName}
         prefersReducedMotion={prefersReducedMotion}
         isOwner={isOwner}
@@ -106,6 +104,7 @@ export function DashboardContent({
               walletBalance={walletBalance}
               displayBalance={displayBalance}
               displayCurrency={displayCurrency}
+              balanceHistory={balanceHistory}
               className="col-span-full"
             />
           )}
