@@ -60,3 +60,14 @@ export function connectionState(settings: EmailSettings | null): ConnectionState
 
   return settings.enabled ? 'connected' : 'verified_off';
 }
+
+/**
+ * When an email last left through the business's own server.
+ *
+ * The saved date moves only on a test or a recovery; ordinary sends are in the delivery log,
+ * whose old rows are pruned. So neither is enough alone, and the newer one is right.
+ */
+export function latestSentAt(saved: string | null, logged: string | null | undefined): string | null {
+  if (!saved || !logged) return saved ?? logged ?? null;
+  return new Date(logged).getTime() > new Date(saved).getTime() ? logged : saved;
+}

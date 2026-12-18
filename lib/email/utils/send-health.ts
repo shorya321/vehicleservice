@@ -27,15 +27,21 @@ export async function recordSendOutcome(
     const admin = createAdminClient();
 
     if (succeeded) {
+      // Only a server marked as failing is written to. The mark is cleared with the count:
+      // left behind, the settings page kept saying "failing" and refused to save until the
+      // owner sent a test. A null status (new password, not tested yet) is never promoted.
+      // A healthy server is not written to, because every write bumps updated_at, which keys
+      // the cached transporter; "last sent" comes from the delivery log instead.
       const { error } = await admin
         .from('business_email_settings')
         .update({
           consecutive_failures: 0,
+          last_test_status: 'success',
           last_success_at: new Date().toISOString(),
           last_test_error: null,
         })
         .eq('business_account_id', businessAccountId)
-        .gt('consecutive_failures', 0);
+        .eq('last_test_status', 'failure');
 
       if (error) console.error('[send-health] reset failed:', error.message);
       return;

@@ -72,6 +72,7 @@ import {
   type QuotationBookingLink,
 } from '@/lib/business/bookings/group-quotation-bookings';
 import { QuotationBookingGroup } from './quotation-booking-group';
+import { bookingCardFigures } from '../booking-figures';
 import { flattenListEntries, groupTripEntries, withWholeTrips } from '@/lib/business/bookings/group-trip-entries';
 import {
   businessDestinationLabel,
@@ -182,10 +183,7 @@ export function BookingsPageContent({
   const itemsPerPage = 10;
 
   // Calculate stats
-  const completedCount = bookings.filter(
-    (b) => b.booking_status === 'completed'
-  ).length;
-  const totalRevenue = bookings.reduce((sum, b) => sum + b.total_price, 0);
+  const { revenue: totalRevenue, completedCount } = bookingCardFigures(bookings);
 
   // Filter bookings
   const filteredBookings = useMemo(() => {
@@ -575,7 +573,7 @@ export function BookingsPageContent({
                   {formatCurrency(totalRevenue)}
                 </p>
                 <p className="text-xs text-muted-foreground mt-2">
-                  This period
+                  Excluding cancelled
                 </p>
               </div>
               <motion.div

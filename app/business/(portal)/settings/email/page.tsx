@@ -5,7 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { getBusinessMember } from '@/lib/business/member-scope';
 import { PageContainer, PageHeader } from '@/components/business/layout';
 import { EmailSettingsContent } from './components/email-settings-content';
-import type { EmailSettings, EmailLogEntry } from './components/types';
+import { latestSentAt, type EmailSettings, type EmailLogEntry } from './components/types';
 
 export const metadata: Metadata = {
   title: 'Email Sending',
@@ -43,7 +43,7 @@ export default async function BusinessEmailSettingsPage() {
   // through the same client the API writes with keeps one code path for this table.
   const admin = createAdminClient();
 
-  const [{ data: settingsRow }, { data: logRows }, { data: account }] = await Promise.all([
+  const [{ data: settingsRow }, { data: logRows }, { data: account }, lastSent] = await Promise.all([
     admin
       .from('business_email_settings')
       .select(`${SAFE_COLUMNS}, smtp_password_encrypted`)
@@ -68,7 +68,21 @@ export default async function BusinessEmailSettingsPage() {
       .select('business_email, custom_domain, custom_domain_verified')
       .eq('id', member.businessAccountId)
       .maybeSingle(),
+    admin
+      .from('business_email_log')
+      .select('created_at')
+      .eq('business_account_id', member.businessAccountId)
+      .eq('provider', 'business_smtp')
+      .eq('status', 'sent')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
   ]);
+
+  // Not fatal: the page falls back to the saved date.
+  if (lastSent.error) {
+    console.error('[business email settings] last sent lookup failed:', lastSent.error.message);
+  }
 
   let settings: EmailSettings | null = null;
 
@@ -79,6 +93,10 @@ export default async function BusinessEmailSettingsPage() {
 
     settings = {
       ...(safe as Omit<EmailSettings, 'has_password'>),
+      last_success_at: latestSentAt(
+        safe.last_success_at as string | null,
+        lastSent.data?.created_at
+      ),
       has_password: Boolean(smtp_password_encrypted),
     };
   }
