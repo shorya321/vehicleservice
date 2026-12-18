@@ -20,11 +20,6 @@ const notificationPreferencesSchema = z.object({
     enabled: z.boolean(),
     channels: z.array(z.enum(['email'])),
   }).optional(),
-  monthly_statement: z.object({
-    enabled: z.boolean(),
-    channels: z.array(z.enum(['email'])),
-    frequency: z.enum(['monthly']),
-  }).optional(),
 });
 
 /**

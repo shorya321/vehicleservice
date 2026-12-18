@@ -24,20 +24,17 @@ import {
   Mail,
   CheckCircle2,
   AlertTriangle,
-  FileText,
 } from 'lucide-react';
 
 interface NotificationConfig {
   enabled: boolean;
   channels: string[];
   threshold?: number;
-  frequency?: string;
 }
 
 interface NotificationPreferences {
   low_balance_alert?: NotificationConfig;
   transaction_completed?: NotificationConfig;
-  monthly_statement?: NotificationConfig;
 }
 
 // Notification type configurations with semantic colors
@@ -55,14 +52,6 @@ const notificationTypes = {
     description: 'Receive confirmation for every wallet transaction',
     iconBg: 'bg-emerald-500/10',
     iconColor: 'text-emerald-600 dark:text-emerald-400',
-  },
-  monthly_statement: {
-    icon: FileText,
-    title: 'Monthly Statement',
-    description: 'Receive a comprehensive monthly wallet statement',
-    iconBg: 'bg-sky-500/10',
-    iconColor: 'text-sky-600 dark:text-sky-400',
-    emailNote: 'Sent on the 1st of each month via email',
   },
 };
 
@@ -278,46 +267,6 @@ export function NotificationPreferencesContent() {
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Mail className="h-4 w-4" />
                   <span>Notifications sent via email</span>
-                </div>
-              </CardContent>
-            )}
-          </Card>
-        </motion.div>
-
-        {/* Monthly Statement */}
-        <motion.div variants={prefersReducedMotion ? undefined : itemVariants}>
-          <Card className="bg-card border border-border rounded-xl shadow-sm transition-all duration-300 hover:shadow-md">
-            <CardHeader className="pb-3">
-              <div className="flex items-start justify-between gap-4">
-                <div className="flex items-start gap-4">
-                  <div className={cn(
-                    'flex h-10 w-10 shrink-0 items-center justify-center rounded-lg',
-                    notificationTypes.monthly_statement.iconBg
-                  )}>
-                    <FileText className={cn('h-5 w-5', notificationTypes.monthly_statement.iconColor)} />
-                  </div>
-                  <div>
-                    <CardTitle className="text-base font-semibold text-foreground">
-                      {notificationTypes.monthly_statement.title}
-                    </CardTitle>
-                    <CardDescription className="mt-1 text-sm text-muted-foreground">
-                      {notificationTypes.monthly_statement.description}
-                    </CardDescription>
-                  </div>
-                </div>
-                <Switch
-                  checked={isEnabled('monthly_statement')}
-                  onCheckedChange={(checked) =>
-                    updatePreference('monthly_statement', { enabled: checked })
-                  }
-                />
-              </div>
-            </CardHeader>
-            {isEnabled('monthly_statement') && (
-              <CardContent className="pt-0">
-                <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <Mail className="h-4 w-4" />
-                  <span>Sent on the 1st of each month via email</span>
                 </div>
               </CardContent>
             )}
