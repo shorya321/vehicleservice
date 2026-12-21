@@ -517,7 +517,7 @@ export function BookingsPageContent({
         variants={prefersReducedMotion ? undefined : containerVariants}
         initial="hidden"
         animate="visible"
-        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
+        className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"
       >
         {/* Total Bookings Card */}
         <motion.div
@@ -565,12 +565,14 @@ export function BookingsPageContent({
         >
           <div className="group relative h-full overflow-hidden rounded-xl bg-card p-5 border border-border shadow-sm card-hover hover:shadow-md transition-all duration-200">
             <div className="flex items-start justify-between">
-              <div>
+              <div className="min-w-0">
                 <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground mb-2">
                   Revenue
                 </p>
-                <p className="text-3xl font-bold tracking-tight text-emerald-600 dark:text-emerald-400">
-                  {formatCurrency(totalRevenue)}
+                <p className="text-2xl 2xl:text-3xl break-words font-bold tracking-tight text-emerald-600 dark:text-emerald-400">
+                  {/* A plain space, so a narrow card breaks after the currency
+                      code rather than inside the number. */}
+                  {formatCurrency(totalRevenue).replace(/\u00a0/g, ' ')}
                 </p>
                 <p className="text-xs text-muted-foreground mt-2">
                   Excluding cancelled
@@ -579,7 +581,7 @@ export function BookingsPageContent({
               <motion.div
                 whileHover={prefersReducedMotion ? undefined : { scale: 1.1 }}
                 transition={{ type: 'spring', stiffness: 400, damping: 20 }}
-                className="flex h-11 w-11 items-center justify-center rounded-full bg-emerald-500/10 dark:bg-emerald-500/20"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-500/10 dark:bg-emerald-500/20"
               >
                 <Banknote className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
               </motion.div>
@@ -763,7 +765,7 @@ export function BookingsPageContent({
             ) : (
               <>
                 {/* Desktop Table */}
-                <div className="hidden md:block">
+                <div className="hidden lg:block">
                   {/* Table Header */}
                   <div className="bg-muted/50 border-b border-border">
                     <div className="grid grid-cols-[40px,1fr,1fr,1.5fr,100px,100px,80px] px-5 py-3 items-center">
@@ -833,7 +835,7 @@ export function BookingsPageContent({
                 </div>
 
                 {/* Mobile Cards */}
-                <div className="md:hidden p-4 space-y-3">
+                <div className="lg:hidden p-4 space-y-3">
                   {paginatedEntries.map((entry, index) =>
                       entry.kind === 'single' ? (
                         renderMobileCard(entry.booking, index)

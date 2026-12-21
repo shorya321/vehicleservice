@@ -267,7 +267,7 @@ export function NotificationsContent({ userId }: NotificationsContentProps) {
   return (
     <PageContainer>
       {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-semibold text-foreground tracking-tight font-display flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10">
@@ -279,7 +279,7 @@ export function NotificationsContent({ userId }: NotificationsContentProps) {
             Stay updated with your bookings and account activities
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Link
             href="/business/settings/notifications"
             className="hidden sm:flex items-center gap-2 px-4 py-2 rounded-lg border border-border bg-card/80 backdrop-blur-sm text-foreground/80 hover:border-primary/30 hover:bg-primary/5 transition-all duration-300"
@@ -374,13 +374,13 @@ export function NotificationsContent({ userId }: NotificationsContentProps) {
       <div className="relative overflow-hidden rounded-xl bg-card border border-border shadow-sm">
         {/* Tabs Header */}
         <div className="flex items-center justify-between p-4 border-b border-border">
-          <div className="flex items-center gap-1 p-1 bg-muted/50 rounded-lg">
+          <div className="flex min-w-0 max-w-full items-center gap-1 overflow-x-auto p-1 bg-muted/50 rounded-lg">
             {tabs.map((tab) => (
               <button
                 key={tab.value}
                 onClick={() => handleCategoryChange(tab.value)}
                 className={cn(
-                  'px-4 py-2 rounded-md text-sm font-medium transition-all',
+                  'shrink-0 px-4 py-2 rounded-md text-sm font-medium transition-all',
                   activeCategory === tab.value
                     ? 'text-primary bg-card shadow-sm'
                     : 'text-muted-foreground hover:text-foreground'

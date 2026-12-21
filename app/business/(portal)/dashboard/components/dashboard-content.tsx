@@ -94,7 +94,7 @@ export function DashboardContent({
         variants={prefersReducedMotion ? undefined : containerVariants}
         initial="hidden"
         animate="visible"
-        className="grid gap-5 lg:gap-6 lg:grid-cols-12"
+        className="grid grid-cols-1 gap-5 lg:gap-6 lg:grid-cols-12"
       >
         {/* Left Column - Main Stats */}
         <div className="lg:col-span-8 space-y-5">
@@ -154,7 +154,7 @@ function DashboardHeader({ greeting, businessName, prefersReducedMotion, isOwner
       initial={prefersReducedMotion ? false : { opacity: 0, y: -10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5 }}
-      className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
+      className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-4"
     >
       <div>
         <motion.h1

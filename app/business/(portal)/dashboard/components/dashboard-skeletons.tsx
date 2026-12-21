@@ -283,7 +283,7 @@ export function DashboardFullSkeleton() {
       <DashboardHeaderSkeleton />
 
       {/* Main Grid */}
-      <div className="grid gap-5 lg:gap-6 lg:grid-cols-12">
+      <div className="grid grid-cols-1 gap-5 lg:gap-6 lg:grid-cols-12">
         {/* Left Column */}
         <div className="lg:col-span-8 space-y-5">
           {/* Wallet Hero */}

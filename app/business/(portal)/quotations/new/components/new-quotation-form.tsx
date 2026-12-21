@@ -267,7 +267,7 @@ export function NewQuotationForm({ currency }: NewQuotationFormProps) {
           />
         </FieldGroup>
 
-        <div className="flex justify-between gap-2">
+        <div className="flex flex-wrap justify-between gap-2">
           <Button type="button" variant="outline" onClick={() => router.back()}>
             Cancel
           </Button>

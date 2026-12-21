@@ -96,7 +96,7 @@ export function TransactionHistory({ transactions }: TransactionHistoryProps) {
     // Inner content (just the flex container)
     const content = (
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
           {/* Icon with colored background */}
           <div
             className={cn(
