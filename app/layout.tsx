@@ -1,5 +1,7 @@
 import type { Metadata } from 'next'
-import { Inter, Plus_Jakarta_Sans, Playfair_Display } from 'next/font/google'
+import { preload } from 'react-dom'
+// Self-hosted, so builds never fetch from Google. See the note in fonts.css.
+import './fonts/fonts.css'
 import { headers } from 'next/headers'
 import './globals.css'
 import { ThemeProvider as NextThemesProvider } from '@/components/theme-provider'
@@ -13,29 +15,9 @@ import { getSiteUrl } from '@/lib/seo/site-url'
 import { loadBookingTimezone } from '@/lib/site-settings/timezone'
 import { BookingTimezoneSync } from '@/components/booking-timezone-sync'
 
-const inter = Inter({
-  subsets: ['latin'],
-  variable: '--font-inter',
-  display: 'swap',
-})
-
-const plusJakartaSans = Plus_Jakarta_Sans({
-  subsets: ['latin'],
-  variable: '--font-jakarta',
-  weight: ['500', '600', '700', '800'],
-  display: 'swap',
-  // Only admin and business CSS use Jakarta and Playfair. Without preload they
-  // still load on those routes, but the public pages stop fetching them up front.
-  preload: false,
-})
-
-const playfairDisplay = Playfair_Display({
-  subsets: ['latin'],
-  variable: '--font-playfair',
-  weight: ['400', '700'],
-  display: 'swap',
-  preload: false,
-})
+// Inter's latin file is fetched up front, as next/font did. Only admin and
+// business CSS use Jakarta and Playfair, so those load when a page needs them.
+const INTER_LATIN_URL = new URL('./fonts/inter/latin.woff2', import.meta.url).href
 
 export async function generateMetadata(): Promise<Metadata> {
   // Site-wide noindex while pre-launch demo content is blocked from crawlers.
@@ -106,14 +88,16 @@ export default async function RootLayout({
     '--accent-foreground': '0 0% 100%', // white
   } as React.CSSProperties : {}
 
+  preload(INTER_LATIN_URL, { as: 'font', type: 'font/woff2', crossOrigin: 'anonymous' })
+
   return (
     <html
       lang="en"
-      className={`${inter.variable} ${plusJakartaSans.variable} ${playfairDisplay.variable}`}
+      className="app-font-vars"
       style={themeStyles}
       suppressHydrationWarning
     >
-      <body className={`${inter.className} ${customerFontClass} luxury-scrollbar`} suppressHydrationWarning>
+      <body className={`app-font-inter ${customerFontClass} luxury-scrollbar`} suppressHydrationWarning>
         {/* Before anything that renders a date. */}
         <BookingTimezoneSync timeZone={timeZone} />
         <NextThemesProvider
