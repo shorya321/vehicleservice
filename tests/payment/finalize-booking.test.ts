@@ -41,13 +41,15 @@ jest.mock('@/lib/supabase/admin', () => ({
           return builder
         },
         eq: () => builder,
+        not: () => builder,
         order: () => builder,
+        maybeSingle: () => (builder.single as () => unknown)(),
         single: () => {
           if (table === 'bookings') {
             const data = state.isUpdate ? currentUpdatedRow : currentBookingRow
             return Promise.resolve({
               data,
-              error: data ? null : { message: 'not found' },
+              error: data ? null : { code: 'PGRST116', message: 'not found' },
             })
           }
           // Email projection lookups (passengers, vehicle_types, locations, etc.)

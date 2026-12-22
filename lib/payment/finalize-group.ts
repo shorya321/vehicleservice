@@ -33,6 +33,13 @@ export async function finalizeGroupPayment(params: FinalizeGroupParams): Promise
   if (expectedCustomerId) groupQuery = groupQuery.eq('customer_id', expectedCustomerId)
   const { data: group, error: groupError } = await groupQuery.single()
 
+  // No such row (PGRST116) or not one of our ids (22P02) is "not found" below. Anything else
+  // is the database failing, which a retry can fix.
+  if (groupError && !['PGRST116', '22P02'].includes(groupError.code)) {
+    console.error('Failed to read booking group for payment finalization:', groupError)
+    return { ok: false, status: 500, error: 'Failed to load booking' }
+  }
+
   if (groupError || !group) {
     return { ok: false, status: 404, error: 'Booking not found' }
   }

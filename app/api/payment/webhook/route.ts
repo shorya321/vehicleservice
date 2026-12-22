@@ -55,6 +55,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid signature' }, { status: 400 })
   }
 
+  // A server-side failure is answered with 500 so Stripe sends the event again; the
+  // finalizers are idempotent, so a repeat is safe. A refusal (4xx) is acknowledged,
+  // because a retry would only be refused again.
+  let retry = false
+
   try {
     if (event.type === 'payment_intent.succeeded') {
       const paymentIntent = event.data.object as Stripe.PaymentIntent
@@ -74,6 +79,7 @@ export async function POST(request: NextRequest) {
             status: result.status,
             error: result.error,
           })
+          retry = retry || result.status >= 500
         }
       }
 
@@ -92,15 +98,17 @@ export async function POST(request: NextRequest) {
             status: result.status,
             error: result.error,
           })
+          retry = retry || result.status >= 500
         }
       }
     }
   } catch (err) {
-    // Never surface a 500 for a verified event we simply failed to process,
-    // Stripe would retry, but the finalizer is idempotent so that is safe.
     console.error('Payment webhook processing error:', err)
+    retry = true
   }
 
-  // Always ack a verified event
+  if (retry) {
+    return NextResponse.json({ error: 'Processing failed' }, { status: 500 })
+  }
   return NextResponse.json({ received: true })
 }

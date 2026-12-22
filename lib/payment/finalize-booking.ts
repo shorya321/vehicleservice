@@ -65,6 +65,13 @@ export async function finalizeBookingPayment(
   }
   const { data: booking, error: fetchError } = await query.single()
 
+  // No such row (PGRST116) or not one of our ids (22P02) is "not found" below. Anything else
+  // is the database failing, which a retry can fix.
+  if (fetchError && !['PGRST116', '22P02'].includes(fetchError.code)) {
+    console.error('Failed to read booking for payment finalization:', fetchError)
+    return { ok: false, status: 500, error: 'Failed to load booking' }
+  }
+
   if (fetchError || !booking) {
     return { ok: false, status: 404, error: 'Booking not found' }
   }
@@ -77,6 +84,11 @@ export async function finalizeBookingPayment(
   // Idempotency guard: already finalized → no-op (no re-update, no duplicate emails)
   if (booking.payment_status === 'completed') {
     return { ok: true, status: 200, booking, alreadyCompleted: true }
+  }
+
+  // Stripe can deliver an old event again long after the money went back.
+  if (booking.payment_status === 'refunded') {
+    return { ok: false, status: 409, error: 'This booking has been refunded' }
   }
 
   // Re-verify HMAC signature to ensure booking wasn't tampered
@@ -135,7 +147,8 @@ export async function finalizeBookingPayment(
     return { ok: false, status: 403, error: 'Payment amount verification failed' }
   }
 
-  // Mark booking paid/confirmed
+  // Mark booking paid/confirmed. This is also the claim: the confirm route and the webhook
+  // can both get here, and only the one that flips the status sends the emails.
   let updateQuery = adminClient
     .from('bookings')
     .update({
@@ -157,15 +170,22 @@ export async function finalizeBookingPayment(
         : {}),
     })
     .eq('id', bookingId)
+  // Not `.or(...)`: PostgREST applies that to the updated row too and returns nothing.
+  updateQuery = booking.payment_status === null
+    ? updateQuery.is('payment_status', null)
+    : updateQuery.not('payment_status', 'in', '(completed,refunded)')
   if (expectedCustomerId) {
     updateQuery = updateQuery.eq('customer_id', expectedCustomerId)
   }
 
-  const { data: updatedBooking, error: updateError } = await updateQuery.select().single()
+  const { data: updatedBooking, error: updateError } = await updateQuery.select().maybeSingle()
 
-  if (updateError || !updatedBooking) {
+  if (updateError) {
     console.error('Failed to update booking:', updateError)
     return { ok: false, status: 500, error: 'Failed to update booking status' }
+  }
+  if (!updatedBooking) {
+    return { ok: true, status: 200, booking, alreadyCompleted: true }
   }
 
   // Fire-and-forget confirmation + admin notification emails
