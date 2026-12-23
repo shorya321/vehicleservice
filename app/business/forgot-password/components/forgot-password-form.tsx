@@ -20,6 +20,10 @@ import {
 } from '@/components/business/auth';
 import { useReducedMotion } from '@/lib/business/animation/hooks';
 
+// The API gives the same answer whether or not the address is registered, so this cannot say an email was sent.
+const RESET_REQUESTED_MESSAGE =
+  'If this email is registered to a business account, you will receive a reset link shortly. If nothing arrives, check the address or contact support.';
+
 export function ForgotPasswordForm() {
   const [email, setEmail] = useState('');
   const [message, setMessage] = useState<string | null>(null);
@@ -58,7 +62,7 @@ export function ForgotPasswordForm() {
       if (!response.ok) {
         setError(result.error || 'Failed to send reset link');
       } else {
-        setMessage('Check your email for the password reset link!');
+        setMessage(RESET_REQUESTED_MESSAGE);
         setResendTimer(60);
       }
     } catch (err) {
@@ -89,7 +93,7 @@ export function ForgotPasswordForm() {
         setCanResend(true);
         setResendTimer(0);
       } else {
-        setMessage('Reset link sent again! Check your email.');
+        setMessage(RESET_REQUESTED_MESSAGE);
       }
     } catch (err) {
       setError('An unexpected error occurred');
