@@ -6,13 +6,17 @@
 import { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
+import { getRequestBrand } from '@/lib/business/custom-domain-brand';
 import { LoginPageContent } from './components/login-page-content';
 import '@/app/business/globals.css';
 
-export const metadata: Metadata = {
-  title: 'Business Login | Vehicle Transfer Service',
-  description: 'Sign in to your business account',
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return {
+    // On a tenant's custom domain the layout's title template adds the tenant's name.
+    title: (await getRequestBrand()) ? 'Business Login' : 'Business Login | Vehicle Transfer Service',
+    description: 'Sign in to your business account',
+  };
+}
 
 export default async function BusinessLoginPage() {
   const supabase = await createClient();
@@ -30,5 +34,7 @@ export default async function BusinessLoginPage() {
     }
   }
 
-  return <LoginPageContent />;
+  const brand = await getRequestBrand();
+
+  return <LoginPageContent brand={brand && { name: brand.name, logoUrl: brand.logoUrl }} />;
 }

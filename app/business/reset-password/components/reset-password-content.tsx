@@ -12,6 +12,7 @@ import { ShieldCheck } from 'lucide-react';
 import { ResetPasswordForm } from './reset-password-form';
 import {
   ResetPasswordLayout,
+  type AuthBrand,
   AuthFormCard,
   AuthFormHeader,
 } from '@/components/business/auth';
@@ -25,9 +26,9 @@ function ResetPasswordFormWrapper() {
   );
 }
 
-export function ResetPasswordContent() {
+export function ResetPasswordContent({ brand }: { brand: AuthBrand | null }) {
   return (
-    <ResetPasswordLayout>
+    <ResetPasswordLayout brand={brand}>
       <AuthFormCard>
         {/* Header */}
         <AuthFormHeader

@@ -11,13 +11,14 @@ import { KeyRound } from 'lucide-react';
 import { ForgotPasswordForm } from './forgot-password-form';
 import {
   ForgotPasswordLayout,
+  type AuthBrand,
   AuthFormCard,
   AuthFormHeader,
 } from '@/components/business/auth';
 
-export function ForgotPasswordContent() {
+export function ForgotPasswordContent({ brand }: { brand: AuthBrand | null }) {
   return (
-    <ForgotPasswordLayout>
+    <ForgotPasswordLayout brand={brand}>
       <AuthFormCard>
         {/* Header */}
         <AuthFormHeader

@@ -22,6 +22,14 @@ export interface BusinessScopedEmailData {
   businessAccountId: string;
 }
 
+/** Password reset requested on the tenant's own custom domain. */
+export interface BusinessPasswordResetEmailData extends BusinessScopedEmailData {
+  email: string;
+  name: string | null;
+  brandName: string;
+  resetUrl: string;
+}
+
 // Passenger-facing: sent from the business to the customer it booked for.
 
 export interface BusinessCustomerBookingConfirmationEmailData extends BusinessScopedEmailData {

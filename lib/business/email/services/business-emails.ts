@@ -11,6 +11,7 @@ import type {
   BusinessCustomerBookingCompletedEmailData,
   BusinessVendorAssignmentEmailData,
   BusinessBookingDatetimeChangedEmailData,
+  BusinessPasswordResetEmailData,
 } from '../types';
 import BusinessAccountApprovedEmail from '../templates/account-approved';
 import BusinessAccountRejectedEmail from '../templates/account-rejected';
@@ -37,6 +38,29 @@ import BusinessBookingDatetimeChangedEmail from '../templates/booking-datetime-c
 import CustomerDriverAssignedEmail from '../templates/customer-driver-assigned';
 import BusinessBookingDriverAssignedEmail from '../templates/booking-driver-assigned';
 import NewBusinessRegistrationAdminNotificationEmail from '../templates/new-registration-admin-notification';
+import BusinessPasswordResetEmail from '../templates/password-reset';
+import type { BusinessPasswordResetEmailProps } from '../templates/password-reset';
+
+/**
+ * Password reset for someone who asked on the tenant's own custom domain.
+ *
+ * Platform credentials always: the link is a bearer credential, so it must never pass
+ * through a server the tenant administers. The subject lands in the tenant's delivery log;
+ * the link does not.
+ */
+export async function sendBusinessPasswordResetEmail(
+  data: BusinessPasswordResetEmailData
+): Promise<EmailResult> {
+  return sendBusinessEmail({
+    businessAccountId: data.businessAccountId,
+    forcePlatformTransport: true,
+    kind: 'business.auth.password_reset',
+    to: data.email,
+    subject: `Reset your ${data.brandName} password`,
+    template: BusinessPasswordResetEmail,
+    templateProps: { name: data.name, resetUrl: data.resetUrl } satisfies BusinessPasswordResetEmailProps,
+  });
+}
 
 /**
  * Tell the staff member who created a booking that its status moved.

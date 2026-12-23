@@ -3,6 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { z } from 'zod';
 import crypto from 'crypto';
 import { sendPasswordResetEmail } from '@/lib/email/services/auth-emails';
+import { sendCustomDomainResetEmail } from '@/lib/business/auth/custom-domain-reset-email';
 import { logBusinessActivity } from '@/lib/business/activity/log';
 import { maskEmail } from '@/lib/business/activity/mask';
 
@@ -182,7 +183,17 @@ export async function POST(request: NextRequest) {
     // STEP 6: Send password reset email
     console.log('[FORGOT-PW] Sending password reset email to:', email);
 
-    const emailResult = await sendPasswordResetEmail({
+    // On the business's own custom domain the email wears its brand. Anywhere else, or if
+    // that email cannot be sent, the platform's email goes out with the same link.
+    const brandedSent = await sendCustomDomainResetEmail({
+      host: hostname,
+      businessAccountId: userBusinessId,
+      authUserId: emailUserResult[0].auth_user_id,
+      email,
+      resetUrl: resetLink,
+    });
+
+    const emailResult = brandedSent ?? await sendPasswordResetEmail({
       email,
       name: 'Business User', // Generic name since we don't have user name in this context
       resetUrl: resetLink,

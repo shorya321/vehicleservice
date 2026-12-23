@@ -10,6 +10,7 @@
 import { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { AuthBrandPanel, AuthBrandHeader } from './auth-brand-panel';
+import { AuthTenantLogo, type AuthBrand } from './auth-tenant-logo';
 import { AuthFormPanel } from './auth-form-panel';
 
 interface BrandConfig {
@@ -96,13 +97,23 @@ export function SplitScreenAuthLayout({
 }
 
 /**
- * Pre-configured layouts for common auth pages
+ * Pre-configured layouts for common auth pages.
+ * `brand` is set only on a tenant's custom domain; without it the default logo shows.
  */
+interface AuthLayoutProps {
+  children: ReactNode;
+  brand?: AuthBrand | null;
+}
 
-export function LoginLayout({ children }: { children: ReactNode }) {
+function tenantLogo(brand: AuthBrand | null | undefined): ReactNode {
+  return brand ? <AuthTenantLogo name={brand.name} logoUrl={brand.logoUrl} /> : undefined;
+}
+
+export function LoginLayout({ children, brand }: AuthLayoutProps) {
   return (
     <SplitScreenAuthLayout
       brandConfig={{
+        logo: tenantLogo(brand),
         tagline: 'Welcome\nBack',
         description: 'Sign in to access your business portal and manage your operations.',
       }}
@@ -126,10 +137,11 @@ export function SignupLayout({ children }: { children: ReactNode }) {
   );
 }
 
-export function ForgotPasswordLayout({ children }: { children: ReactNode }) {
+export function ForgotPasswordLayout({ children, brand }: AuthLayoutProps) {
   return (
     <SplitScreenAuthLayout
       brandConfig={{
+        logo: tenantLogo(brand),
         tagline: 'Reset Your\nPassword',
         description: "Don't worry, we'll send you instructions to recover your account.",
       }}
@@ -139,10 +151,11 @@ export function ForgotPasswordLayout({ children }: { children: ReactNode }) {
   );
 }
 
-export function ResetPasswordLayout({ children }: { children: ReactNode }) {
+export function ResetPasswordLayout({ children, brand }: AuthLayoutProps) {
   return (
     <SplitScreenAuthLayout
       brandConfig={{
+        logo: tenantLogo(brand),
         tagline: 'Create New\nPassword',
         description: 'Choose a strong password to secure your business account.',
       }}

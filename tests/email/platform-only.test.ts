@@ -175,6 +175,8 @@ const BUSINESS_SIDE_SCOPED: Array<[file: string, fn: string]> = [
   ['business-emails.ts', 'sendBusinessCreatorDriverAssignedEmail'],
   ['business-emails.ts', 'sendBusinessCreatorVendorRejectedEmail'],
   ['business-emails.ts', 'sendBusinessCreatorDatetimeChangedEmail'],
+  // A reset link is a credential: it must never pass through the tenant's own server.
+  ['business-emails.ts', 'sendBusinessPasswordResetEmail'],
 ];
 
 describe('business-side sends', () => {

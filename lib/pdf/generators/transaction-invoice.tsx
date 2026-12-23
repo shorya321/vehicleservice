@@ -11,6 +11,7 @@ import { PdfDocument } from '../document/pdf-document';
 import { DocumentHeader } from '../document/document-header';
 import { DetailPanel, NotesBlock, SectionLabel, TotalsBox } from '../document/blocks';
 import { pdfTheme } from '../document/theme';
+import { imagePixelSize, toDataUri, type PdfImageBytes } from '../utils/image';
 
 interface TransactionInvoiceData {
   // Business Information
@@ -40,6 +41,9 @@ interface TransactionInvoiceData {
   generatedDate: string;
   /** The business's brand colour (theme_config). Falls back to the platform gold. */
   accentColor?: string;
+  /** Set only when downloaded from the business's own custom domain. */
+  brandName?: string;
+  logo?: PdfImageBytes | null;
 }
 
 export const TransactionInvoicePDF = (data: TransactionInvoiceData) => {
@@ -52,10 +56,12 @@ export const TransactionInvoicePDF = (data: TransactionInvoiceData) => {
     <PdfDocument
       theme={pdfTheme(data.accentColor ?? pdfColors.gold)}
       title={`Transaction Invoice ${invoiceCode}`}
-      footerText={`Generated on ${data.generatedDate} | Vehicle Service`}
+      footerText={`Generated on ${data.generatedDate} | ${data.brandName ?? 'Vehicle Service'}`}
     >
       <DocumentHeader
         issuerName={data.businessName}
+        logo={data.logo ? toDataUri(data.logo) : undefined}
+        logoSize={data.logo ? (imagePixelSize(data.logo) ?? undefined) : undefined}
         contactLines={[data.businessEmail, data.businessPhone, data.businessAddress]}
         title="TRANSACTION INVOICE"
         reference={invoiceCode}
@@ -111,7 +117,7 @@ export const TransactionInvoicePDF = (data: TransactionInvoiceData) => {
         For questions or concerns about this transaction, please contact our support team with the
         transaction ID provided above.
         {'\n\n'}
-        Thank you for using Vehicle Service.
+        {`Thank you for using ${data.brandName ?? 'Vehicle Service'}.`}
       </NotesBlock>
     </PdfDocument>
   );

@@ -11,14 +11,15 @@ import { Building2 } from 'lucide-react';
 import { LoginForm } from './login-form';
 import {
   LoginLayout,
+  type AuthBrand,
   AuthFormCard,
   AuthFormHeader,
   AuthFooterLinks,
 } from '@/components/business/auth';
 
-export function LoginPageContent() {
+export function LoginPageContent({ brand }: { brand: AuthBrand | null }) {
   return (
-    <LoginLayout>
+    <LoginLayout brand={brand}>
       <AuthFormCard>
         {/* Header */}
         <AuthFormHeader

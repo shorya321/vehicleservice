@@ -6,6 +6,7 @@
  */
 
 import { Metadata } from 'next';
+import { getRequestBrand } from '@/lib/business/custom-domain-brand';
 import { ForgotPasswordContent } from './components/forgot-password-content';
 import '@/app/business/globals.css';
 
@@ -14,6 +15,8 @@ export const metadata: Metadata = {
   description: 'Reset your business account password',
 };
 
-export default function BusinessForgotPasswordPage() {
-  return <ForgotPasswordContent />;
+export default async function BusinessForgotPasswordPage() {
+  const brand = await getRequestBrand();
+
+  return <ForgotPasswordContent brand={brand && { name: brand.name, logoUrl: brand.logoUrl }} />;
 }

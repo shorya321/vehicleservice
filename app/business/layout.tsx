@@ -1,5 +1,7 @@
 import type { Metadata } from 'next'
 import { headers } from 'next/headers'
+import { getRequestBrand, isPlatformHost } from '@/lib/business/custom-domain-brand'
+import { businessFaviconIcons } from '@/lib/business/favicon'
 
 // Platform favicon set in public/brand/. Copied rather than imported, so the
 // business module keeps no dependency on the main site's code.
@@ -21,24 +23,30 @@ const PLATFORM_ICONS: Metadata['icons'] = {
 const PORTAL_ROBOTS: Metadata['robots'] = { index: false, follow: false }
 
 /**
- * Same test proxy.ts uses to tell the platform from a tenant: anything that is
- * not the NEXT_PUBLIC_SITE_URL host is a business subdomain or custom domain.
- */
-function isPlatformHost(host: string | null): boolean {
-  if (!host) return false
-  const platformHost = new URL(process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3001').hostname
-  return host.split(':')[0].toLowerCase() === platformHost.toLowerCase()
-}
-
-/**
  * Business portals are white-label, so tenant domains get no platform icon.
  * On the platform's own domain (its /business/login, signup and so on) the
  * platform icon is correct. Signed-in portal pages replace this with the
  * tenant's own icon in (portal)/layout.tsx.
+ *
+ * A verified custom domain also puts the tenant's name, not the platform's, at the
+ * end of every tab title under /business.
  */
 export async function generateMetadata(): Promise<Metadata> {
   try {
     const host = (await headers()).get('host')
+    const brand = await getRequestBrand()
+    if (brand) {
+      return {
+        title: { template: `%s | ${brand.name}`, default: brand.name },
+        icons: businessFaviconIcons({
+          faviconUrl: brand.faviconUrl,
+          businessName: brand.name,
+          primaryColor: brand.primaryColor,
+        }),
+        openGraph: { type: 'website', siteName: brand.name, title: brand.name },
+        robots: PORTAL_ROBOTS,
+      }
+    }
     return { icons: isPlatformHost(host) ? PLATFORM_ICONS : null, robots: PORTAL_ROBOTS }
   } catch {
     return { icons: null, robots: PORTAL_ROBOTS }

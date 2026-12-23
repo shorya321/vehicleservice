@@ -16,6 +16,8 @@ export {
 
 export { AuthBrandPanel, AuthBrandHeader } from './auth-brand-panel';
 
+export { AuthTenantLogo, type AuthBrand } from './auth-tenant-logo';
+
 export {
   AuthFormPanel,
   AuthFormCard,

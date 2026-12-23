@@ -9,6 +9,7 @@ import { requireBusinessOwner, apiError } from '@/lib/business/api-utils';
 import { TransactionInvoicePDF } from '@/lib/pdf/generators/transaction-invoice';
 import { generatePDFBuffer, getPDFDownloadHeaders } from '@/lib/pdf/utils/pdf-generator';
 import { businessPdfColor } from '@/lib/business/pdf-brand-color';
+import { customDomainPdfBrand } from '@/lib/business/custom-domain-pdf-brand';
 import { transactionDirection } from '@/lib/business/wallet/transaction-direction';
 import { formatBookingDateTime } from '@/lib/business/utils/timezone';
 import { jsx } from 'react/jsx-runtime';
@@ -89,6 +90,7 @@ export const GET = requireBusinessOwner(async (
       // Metadata
       generatedDate: formatBookingDateTime(new Date(), 'PPp'),
       accentColor: businessPdfColor(businessAccount.theme_config),
+      ...(await customDomainPdfBrand(request, user.businessAccountId)),
     };
 
     // Generate PDF
