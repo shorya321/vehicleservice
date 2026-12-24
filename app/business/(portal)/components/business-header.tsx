@@ -10,31 +10,12 @@
 
 import { useRouter } from 'next/navigation';
 import { motion } from 'motion/react';
-import {
-  LogOut,
-  Settings,
-  UserCircle,
-  Palette,
-  ChevronDown,
-  Menu,
-  Globe,
-  Wallet,
-  Search,
-} from 'lucide-react';
+import { Menu, Search } from 'lucide-react';
 import { BusinessCommandPalette } from './business-command-palette';
-import { normalizeBusinessRole } from '@/lib/business/roles';
 import { useCommandPalette } from '@/lib/business/command-palette/use-command-palette';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/business/ui/button';
 import { toast } from 'sonner';
+import { BusinessProfileMenu } from '@/components/business/header/profile-menu';
 import { BusinessNotificationBell } from '@/components/business/notifications/notification-bell';
 import { ThemeToggle } from '@/components/business/ui/theme-toggle';
 import { useSidebar } from '@/components/business/sidebar-context';
@@ -76,16 +57,6 @@ export function BusinessHeader({
   // Display values
   const displayName = brandName || businessName;
   const displayPersonName = contactPersonName || 'User';
-  const isOwner = normalizeBusinessRole(role) === 'owner';
-
-  const getInitials = (name: string) => {
-    return name
-      .split(' ')
-      .map((n) => n[0])
-      .join('')
-      .toUpperCase()
-      .substring(0, 2);
-  };
 
   async function handleLogout() {
     try {
@@ -163,98 +134,15 @@ export function BusinessHeader({
         {/* Notification Bell */}
         <BusinessNotificationBell />
 
-        {/* User Dropdown Menu */}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" className="flex items-center gap-2 h-9 px-2 font-normal hover:bg-primary/10">
-              <Avatar className="h-8 w-8 ring-2 ring-primary/20 hover:ring-primary/40 transition-all duration-200">
-                {avatarUrl && <AvatarImage src={avatarUrl} alt={displayPersonName} />}
-                <AvatarFallback className="bg-gradient-to-br from-primary to-primary/70 text-primary-foreground text-xs font-semibold">
-                  {getInitials(displayPersonName)}
-                </AvatarFallback>
-              </Avatar>
-              <div className="hidden sm:flex flex-col items-start">
-                <span className="text-sm font-medium text-foreground">{displayPersonName}</span>
-                <span className="text-xs text-muted-foreground">{displayName}</span>
-              </div>
-              <ChevronDown className="h-4 w-4 text-primary" />
-            </Button>
-          </DropdownMenuTrigger>
-
-          <DropdownMenuContent
-            className="w-56 !bg-popover !border-border shadow-lg"
-            align="end"
-            sideOffset={8}
-          >
-            {/* User Info Section */}
-            <DropdownMenuLabel className="font-normal !text-primary">
-              <div className="flex flex-col space-y-1">
-                <p className="text-sm font-medium leading-none text-foreground">{displayPersonName}</p>
-                <p className="text-xs leading-none text-muted-foreground">{userEmail}</p>
-              </div>
-            </DropdownMenuLabel>
-
-            <DropdownMenuSeparator className="!bg-border" />
-
-            {/* Quick Actions */}
-            <DropdownMenuItem
-              onClick={() => router.push('/business/profile')}
-              className="!text-foreground hover:!text-foreground focus:!text-foreground hover:!bg-primary/10 focus:!bg-primary/10 cursor-pointer"
-            >
-              <UserCircle className="mr-2 h-4 w-4 text-primary" />
-              <span>Profile</span>
-            </DropdownMenuItem>
-
-            {/* Business-level destinations - owner only. Staff would just be
-                redirected back to the dashboard. */}
-            {isOwner && (
-              <>
-                <DropdownMenuItem
-                  onClick={() => router.push('/business/wallet')}
-                  className="!text-foreground hover:!text-foreground focus:!text-foreground hover:!bg-primary/10 focus:!bg-primary/10 cursor-pointer"
-                >
-                  <Wallet className="mr-2 h-4 w-4 text-primary" />
-                  <span>Wallet</span>
-                </DropdownMenuItem>
-
-                <DropdownMenuItem
-                  onClick={() => router.push('/business/settings')}
-                  className="!text-foreground hover:!text-foreground focus:!text-foreground hover:!bg-primary/10 focus:!bg-primary/10 cursor-pointer"
-                >
-                  <Settings className="mr-2 h-4 w-4 text-primary" />
-                  <span>Account Settings</span>
-                </DropdownMenuItem>
-
-                <DropdownMenuItem
-                  onClick={() => router.push('/business/settings/branding')}
-                  className="!text-foreground hover:!text-foreground focus:!text-foreground hover:!bg-primary/10 focus:!bg-primary/10 cursor-pointer"
-                >
-                  <Palette className="mr-2 h-4 w-4 text-primary" />
-                  <span>Branding</span>
-                </DropdownMenuItem>
-
-                <DropdownMenuItem
-                  onClick={() => router.push('/business/domain')}
-                  className="!text-foreground hover:!text-foreground focus:!text-foreground hover:!bg-primary/10 focus:!bg-primary/10 cursor-pointer"
-                >
-                  <Globe className="mr-2 h-4 w-4 text-primary" />
-                  <span>Custom Domain</span>
-                </DropdownMenuItem>
-              </>
-            )}
-
-            <DropdownMenuSeparator className="!bg-border" />
-
-            {/* Logout */}
-            <DropdownMenuItem
-              onClick={handleLogout}
-              className="!text-destructive hover:!text-destructive focus:!text-destructive hover:!bg-destructive/10 focus:!bg-destructive/10 cursor-pointer"
-            >
-              <LogOut className="mr-2 h-4 w-4" />
-              <span>Log out</span>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        {/* Profile button and account menu */}
+        <BusinessProfileMenu
+          personName={displayPersonName}
+          email={userEmail}
+          avatarUrl={avatarUrl}
+          businessLabel={displayName}
+          role={role}
+          onLogout={handleLogout}
+        />
       </div>
 
       {/* Command Palette */}

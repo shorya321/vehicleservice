@@ -1739,9 +1739,12 @@ button.auth-input svg {
    foreground so any brand colour stays readable in both modes.
    ============================================ */
 .biz-notif-trigger,
+.biz-profile-trigger,
 .biz-notif-panel { --biz-notif-accent: color-mix(in srgb, hsl(var(--primary)) 70%, hsl(var(--foreground))); }
 
-.biz-notif-trigger {
+/* The bell and the profile button share one look. */
+.biz-notif-trigger,
+.biz-profile-trigger {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -1753,9 +1756,12 @@ button.auth-input svg {
   color: hsl(var(--muted-foreground));
   transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
 }
-.biz-notif-trigger:hover { color: hsl(var(--primary)); border-color: hsl(var(--primary) / 0.2); background: hsl(var(--primary) / 0.1); }
-.biz-notif-trigger[data-state="open"] { border-color: hsl(var(--primary) / 0.5); background: hsl(var(--primary) / 0.08); color: var(--biz-notif-accent); }
-.biz-notif-trigger:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }
+.biz-notif-trigger:hover,
+.biz-profile-trigger:hover { color: hsl(var(--primary)); border-color: hsl(var(--primary) / 0.2); background: hsl(var(--primary) / 0.1); }
+.biz-notif-trigger[data-state="open"],
+.biz-profile-trigger[data-state="open"] { border-color: hsl(var(--primary) / 0.5); background: hsl(var(--primary) / 0.08); color: var(--biz-notif-accent); }
+.biz-notif-trigger:focus-visible,
+.biz-profile-trigger:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }
 .biz-notif-trigger__badge {
   position: absolute;
   top: -3px;
@@ -1897,3 +1903,47 @@ button.auth-input svg {
 .light .biz-notif-tone--amber { background: #FEF3C7; color: #B45309; }
 .light .biz-notif-tone--emerald { background: #D1FAE5; color: #047857; }
 .light .biz-notif-tone--zinc { background: #F4F4F5; color: #52525B; }
+
+/* ============================================
+   HEADER PROFILE MENU
+   components/business/header/profile-menu.tsx. Same layout as the admin and
+   vendor menu, with the tenant's --primary as the accent. The scoped selectors
+   outrank the gold defaults in components/ui/dropdown-menu.tsx.
+   ============================================ */
+[data-business-branding] [role="menu"].biz-profile-menu {
+  --biz-profile-accent: color-mix(in srgb, hsl(var(--primary)) 70%, hsl(var(--foreground)));
+  border-radius: 12px;
+  border-color: hsl(var(--border));
+  background: hsl(var(--popover));
+  color: hsl(var(--popover-foreground));
+  box-shadow: 0 24px 48px -12px rgba(0, 0, 0, 0.7), 0 0 0 1px hsl(var(--foreground) / 0.02);
+}
+.light[data-business-branding] [role="menu"].biz-profile-menu {
+  box-shadow: 0 24px 48px -16px rgba(9, 9, 11, 0.18), 0 2px 6px rgba(9, 9, 11, 0.05);
+}
+.biz-profile-trigger .biz-profile-trigger__initials { background: hsl(var(--primary) / 0.14); color: var(--biz-notif-accent); font-size: 11px; font-weight: 700; }
+.biz-profile-menu__who { display: flex; align-items: center; gap: 12px; padding: 16px; }
+.biz-profile-menu .biz-profile-menu__initials { background: hsl(var(--primary) / 0.12); color: var(--biz-profile-accent); font-family: var(--business-font-display); font-size: 14px; font-weight: 700; }
+.biz-profile-menu__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--business-font-display); font-size: 14px; font-weight: 700; color: hsl(var(--foreground)); }
+.biz-profile-menu__business { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 500; color: hsl(var(--foreground)); }
+.biz-profile-menu__mail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: hsl(var(--muted-foreground)); }
+.biz-profile-menu__role { align-self: flex-start; margin-top: 4px; padding: 1px 8px; border-radius: 9999px; background: hsl(var(--primary) / 0.12); color: var(--biz-profile-accent); font-size: 11px; font-weight: 600; }
+.biz-profile-menu .biz-profile-menu__sep { margin: 0; background: hsl(var(--border)); }
+.biz-profile-menu__items { display: flex; flex-direction: column; gap: 2px; padding: 6px; }
+[data-business-branding] .biz-profile-menu [role="menuitem"].biz-profile-menu__item {
+  gap: 10px;
+  height: 38px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: hsl(var(--foreground));
+  font-weight: 500;
+  cursor: pointer;
+}
+.biz-profile-menu__item > svg { color: hsl(var(--muted-foreground)); }
+[data-business-branding] .biz-profile-menu [role="menuitem"].biz-profile-menu__item:is([data-highlighted], :focus) { background: hsl(var(--primary) / 0.12); }
+.biz-profile-menu__item:is([data-highlighted], :focus) > svg { color: var(--biz-profile-accent); }
+[data-business-branding] .biz-profile-menu [role="menuitem"].biz-profile-menu__item--danger,
+.biz-profile-menu .biz-profile-menu__item--danger > svg { color: #F87171; }
+[data-business-branding] .biz-profile-menu [role="menuitem"].biz-profile-menu__item--danger:is([data-highlighted], :focus) { background: hsl(var(--destructive) / 0.12); }
+.light[data-business-branding] .biz-profile-menu [role="menuitem"].biz-profile-menu__item--danger,
+.light .biz-profile-menu .biz-profile-menu__item--danger > svg { color: #B91C1C; }
