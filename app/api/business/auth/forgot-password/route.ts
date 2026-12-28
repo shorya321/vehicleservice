@@ -24,20 +24,23 @@ const forgotPasswordSchema = z.object({
   email: z.string().email('Invalid email address'),
 });
 
-type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
+// Every address gets this same answer, registered or not, active or not, right domain or
+// not. A different answer would tell a stranger which emails have an account. The reason
+// for a refusal goes to the server log by business id; the email is never logged.
+function genericAnswer(): NextResponse {
+  return NextResponse.json(
+    { message: 'If this email is registered, you will receive a password reset link.' },
+    { status: 200 }
+  );
+}
 
 export async function POST(request: NextRequest) {
   try {
-    console.log('[FORGOT-PW] Starting forgot password request');
-
-    // Parse request body
-    const body: ForgotPasswordInput = await request.json();
-    console.log('[FORGOT-PW] Parsed body, email:', body.email);
-
-    const validation = forgotPasswordSchema.safeParse(body);
+    // Parse request body. A body that is not JSON is the caller's mistake: 400, not 500.
+    const body: unknown = await request.json().catch(() => null);
+    const validation = forgotPasswordSchema.safeParse(body ?? {});
 
     if (!validation.success) {
-      console.log('[FORGOT-PW] Validation failed:', validation.error);
       return NextResponse.json(
         { error: validation.error.errors[0].message },
         { status: 400 }
@@ -49,30 +52,20 @@ export async function POST(request: NextRequest) {
     // Get hostname from request headers
     const hostname = request.headers.get('host') || '';
     const platformDomain = new URL(process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3001').hostname;
-    console.log('[FORGOT-PW] Hostname:', hostname, 'Platform:', platformDomain);
 
     // Initialize Supabase client
     const supabase = createAdminClient();
-    console.log('[FORGOT-PW] Supabase client initialized');
 
     // STEP 1: Query which business this email belongs to using database function
-    console.log('[FORGOT-PW] Querying business user by email...');
     const { data: emailUserResult, error: emailError } = await supabase
       .rpc('get_business_user_by_email', { p_email: email });
 
-    console.log('[FORGOT-PW] Query result:', {
-      hasData: !!emailUserResult,
-      resultLength: emailUserResult?.length,
-      error: emailError?.message
-    });
+    if (emailError) {
+      console.error('[FORGOT-PW] Business user lookup failed:', emailError.message);
+    }
 
     if (emailError || !emailUserResult || emailUserResult.length === 0) {
-      console.log('[FORGOT-PW] User not found or error:', emailError?.message);
-      // For security, return generic message (don't reveal if email exists)
-      return NextResponse.json(
-        { message: 'If this email is registered, you will receive a password reset link.' },
-        { status: 200 }
-      );
+      return genericAnswer();
     }
 
     // Extract user data from RPC result
@@ -87,22 +80,15 @@ export async function POST(request: NextRequest) {
 
     // Verify business account is active
     if (emailUser.business_accounts?.status !== 'active') {
-      console.log('[FORGOT-PW] Business account not active:', emailUser.business_accounts?.status);
-      return NextResponse.json(
-        { error: 'Business account is not active. Please contact support.' },
-        { status: 403 }
-      );
+      console.warn('[FORGOT-PW] Refused, business account not active:', {
+        businessAccountId: emailUser.business_account_id,
+        status: emailUser.business_accounts?.status,
+      });
+      return genericAnswer();
     }
 
     const userBusinessId = emailUser.business_account_id;
     const userSubdomain = emailUser.business_accounts?.subdomain;
-    const userCustomDomain = emailUser.business_accounts?.custom_domain;
-
-    console.log('[FORGOT-PW] User business:', {
-      userBusinessId,
-      userSubdomain,
-      userCustomDomain
-    });
 
     // STEP 2: Validate domain ownership (CRITICAL SECURITY CHECK)
     const hostnameWithoutPort = hostname.split(':')[0];
@@ -136,10 +122,10 @@ export async function POST(request: NextRequest) {
     }
 
     if (!domainAllowed) {
-      return NextResponse.json(
-        { error: 'This email is not associated with this business domain.' },
-        { status: 403 }
-      );
+      console.warn('[FORGOT-PW] Refused, requested on a domain of another business:', {
+        businessAccountId: userBusinessId,
+      });
+      return genericAnswer();
     }
 
     // STEP 3: Generate secure token
@@ -181,8 +167,6 @@ export async function POST(request: NextRequest) {
     const resetLink = `${protocol}://${hostname}/business/reset-password?token=${token}`;
 
     // STEP 6: Send password reset email
-    console.log('[FORGOT-PW] Sending password reset email to:', email);
-
     // On the business's own custom domain the email wears its brand. Anywhere else, or if
     // that email cannot be sent, the platform's email goes out with the same link.
     const brandedSent = await sendCustomDomainResetEmail({
@@ -206,10 +190,7 @@ export async function POST(request: NextRequest) {
       console.log('[FORGOT-PW] Email sent successfully, emailId:', emailResult.emailId);
     }
 
-    return NextResponse.json(
-      { message: 'If this email is registered, you will receive a password reset link.' },
-      { status: 200 }
-    );
+    return genericAnswer();
 
   } catch (error) {
     console.error('Forgot password API error:', error);

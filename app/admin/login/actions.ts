@@ -4,8 +4,6 @@ import { createServerActionClient } from "@/lib/supabase/server-actions"
 import { redirect } from "next/navigation"
 
 export async function adminLogin(email: string, password: string) {
-  console.log(`Admin login attempt for: ${email}`)
-  
   const supabase = await createServerActionClient()
 
   const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
@@ -14,12 +12,12 @@ export async function adminLogin(email: string, password: string) {
   })
 
   if (authError) {
-    console.error(`Auth error for ${email}:`, authError.message, authError.code)
+    console.error('Admin login auth error:', authError.message, authError.code)
     return { error: authError.message }
   }
 
   if (!authData.user) {
-    console.error(`No user data returned for ${email}`)
+    console.error('Admin login returned no user data')
     return { error: "Login failed. Please try again." }
   }
 
@@ -54,7 +52,7 @@ export async function adminLogin(email: string, password: string) {
     return { error: "Your account is inactive. Please contact support." }
   }
 
-  console.log(`Admin login successful for ${email}`)
+  console.log(`Admin login successful for user ID: ${authData.user.id}`)
   // Success
   return { success: true }
 }

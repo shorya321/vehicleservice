@@ -84,10 +84,12 @@ it('name cannot be read: branded email with no name', async () => {
   expect(mockBranded).toHaveBeenCalledWith(expect.objectContaining({ name: null }))
 })
 
-it("another business's domain: refused as before, nothing sent", async () => {
+it("another business's domain: same answer as an unknown address, nothing sent", async () => {
   mockRpc.mockImplementation(async (fn: string) =>
     fn === 'get_business_user_by_email' ? { data: [USER], error: null } : { data: [{ id: 'biz-2' }], error: null })
-  expect((await ask('transfers.acme.test')).status).toBe(403)
+  expect(await ask('transfers.acme.test')).toEqual({
+    status: 200, body: { message: 'If this email is registered, you will receive a password reset link.' },
+  })
   expect(mockInsert).not.toHaveBeenCalled()
   expect(mockBranded).not.toHaveBeenCalled()
   expect(mockPlatform).not.toHaveBeenCalled()

@@ -260,4 +260,11 @@ describe('acceptAndAssignResources on a new offer (unchanged)', () => {
     expect(sendDriverBookingAssignmentEmail).toHaveBeenCalledTimes(1)
     expect(sendBookingDriverAssignedEmail).toHaveBeenCalledTimes(1)
   })
+
+  it('logs the driver by id, never by name', async () => {
+    await acceptAndAssignResources(ASSIGNMENT, 'drv-2', 'veh-1', 3)
+    const logged = JSON.stringify(jest.mocked(console.log).mock.calls)
+    expect(logged).toContain('drv-2')
+    expect(logged).not.toContain('B Two')
+  })
 })

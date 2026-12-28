@@ -631,7 +631,6 @@ async function acceptAndAssignResourcesBody(
     assignmentId,
     vendorId: vendorApp.id,
     driverId,
-    driverName: `${driverCheck.first_name} ${driverCheck.last_name}`,
     vehicleId,
     vehicle: `${vehicleCheck.make} ${vehicleCheck.model}`
   })
