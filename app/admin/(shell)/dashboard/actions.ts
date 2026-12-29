@@ -32,13 +32,6 @@ export interface DashboardMetrics {
   completedBookingsToday: number
   rejectedBookings: number
 
-  // Revenue trend
-  revenueTrend: Array<{
-    date: string
-    label: string
-    revenue: number
-  }>
-
   // Recent bookings
   recentBookings: Array<{
     id: string
@@ -106,88 +99,156 @@ export async function getDashboardMetrics(): Promise<DashboardMetrics> {
     return totals.reduce((sum, total) => sum + total, 0)
   }
 
-  const [todayRevenue, yesterdayRevenue] = await Promise.all([
-    sumPaidRevenue(today.toISOString()),
-    sumPaidRevenue(yesterday.toISOString(), today.toISOString()),
-  ])
-  const revenueChange = yesterdayRevenue > 0
-    ? ((todayRevenue - yesterdayRevenue) / yesterdayRevenue) * 100
-    : 0
-
-  // Get active bookings (confirmed, pickup within next 24 hours)
   const tomorrow = new Date()
   tomorrow.setDate(tomorrow.getDate() + 1)
+  const twoDaysAgo = subDays(new Date(), 2)
 
-  const activeCounts = await Promise.all(
-    KPI_TABLES.map(async (table) => {
-      const { count } = await adminClient
-        .from(table)
-        .select('id', { count: 'exact', head: true })
-        .eq('booking_status', 'confirmed')
-        .not('booking_number', 'like', TEST_BOOKING_PATTERN)
-        .gte('pickup_datetime', new Date().toISOString())
-        .lte('pickup_datetime', tomorrow.toISOString())
-      return count ?? 0
-    })
-  )
-  const activeBookings = activeCounts.reduce((sum, count) => sum + count, 0)
-
-  // Get pending actions (unassigned bookings + pending payments + rejected bookings)
-  const { data: pendingAssignments } = await adminClient
-    .from('booking_assignments')
-    .select('id')
-    .eq('status', 'pending')
-
-  const { data: pendingPaymentRows } = await adminClient
-    .from('bookings')
-    .select('id, booking_group_id')
-    .in('payment_status', ['pending', 'failed'])
-    .gte('created_at', yesterday.toISOString())
-
-  // A round trip or multi-city trip is one payment, so it counts once, not once per journey.
-  const pendingPayments = pendingPaymentRows
-    ? Array.from(
-        new Map(pendingPaymentRows.map((row) => [row.booking_group_id ?? row.id, row])).values()
+  // Every query at once. None needs another's answer, and waiting for them one by one made
+  // the dashboard take seconds to open. A failed query answers with null data, not a throw,
+  // so it empties its own card and leaves the rest alone.
+  const [
+    [todayRevenue, yesterdayRevenue],
+    activeCounts,
+    { data: pendingAssignments },
+    { data: pendingPaymentRows },
+    { data: rejectedAssignments },
+    completedCounts,
+    [{ data: recentBookingsData }, { data: recentBusinessBookingsData }],
+    { data: availableUsers },
+    { data: vendors },
+    { data: vehicles },
+    routeResults,
+    { data: lowDrivers },
+    { data: recentBookingsActivity },
+    { data: recentBusinessActivity },
+    { data: recentVendorApps },
+    { data: recentVehicles },
+    { data: recentUsers },
+  ] = await Promise.all([
+    Promise.all([
+      sumPaidRevenue(today.toISOString()),
+      sumPaidRevenue(yesterday.toISOString(), today.toISOString()),
+    ]),
+    // Active bookings: confirmed, pickup within the next 24 hours
+    Promise.all(
+      KPI_TABLES.map(async (table) => {
+        const { count } = await adminClient
+          .from(table)
+          .select('id', { count: 'exact', head: true })
+          .eq('booking_status', 'confirmed')
+          .not('booking_number', 'like', TEST_BOOKING_PATTERN)
+          .gte('pickup_datetime', new Date().toISOString())
+          .lte('pickup_datetime', tomorrow.toISOString())
+        return count ?? 0
+      })
+    ),
+    // Pending actions: unassigned bookings, pending payments, rejected bookings
+    adminClient
+      .from('booking_assignments')
+      .select('id')
+      .eq('status', 'pending'),
+    adminClient
+      .from('bookings')
+      .select('id, booking_group_id')
+      .in('payment_status', ['pending', 'failed'])
+      .gte('created_at', yesterday.toISOString()),
+    adminClient
+      .from('booking_assignments')
+      .select('id')
+      .eq('status', 'rejected'),
+    // Completed today: booking and payment both completed
+    Promise.all(
+      KPI_TABLES.map(async (table) => {
+        const { count } = await adminClient
+          .from(table)
+          .select('id', { count: 'exact', head: true })
+          .gte('created_at', today.toISOString())
+          .eq('booking_status', 'completed')
+          .eq('payment_status', 'completed')
+          .not('booking_number', 'like', TEST_BOOKING_PATTERN)
+        return count ?? 0
+      })
+    ),
+    // Recent bookings, customer and business
+    Promise.all([
+      adminClient
+        .from('bookings')
+        .select(`
+          id,
+          booking_number,
+          trip_number,
+          booking_status,
+          total_price,
+          pickup_datetime,
+          created_at,
+          trip_type,
+          duration_hours,
+          guest_email,
+          customer:profiles!customer_id(full_name),
+          booking_passengers(first_name, last_name, is_primary),
+          from_location:locations!from_location_id(name),
+          to_location:locations!to_location_id(name)
+        `)
+        .order('created_at', { ascending: false })
+        .limit(5),
+      adminClient
+        .from('business_bookings')
+        .select(`
+          id,
+          booking_number,
+          trip_number,
+          booking_status,
+          total_price,
+          pickup_datetime,
+          created_at,
+          customer_name,
+          trip_type,
+          duration_hours,
+          from_location:locations!from_location_id(name),
+          to_location:locations!to_location_id(name)
+        `)
+        .order('created_at', { ascending: false })
+        .limit(5)
+    ]),
+    // Quick stats
+    adminClient
+      .from('profiles')
+      .select('id')
+      .eq('status', 'active'),
+    adminClient
+      .from('vendor_applications')
+      .select('id')
+      .eq('status', 'approved'),
+    adminClient
+      .from('vehicles')
+      .select('id')
+      .eq('is_available', true),
+    // Top route today
+    Promise.all(
+      KPI_TABLES.map((table) =>
+        adminClient
+          .from(table)
+          .select(`
+            from_location:locations!from_location_id(name),
+            to_location:locations!to_location_id(name)
+          `)
+          .gte('created_at', today.toISOString())
+          .not('booking_number', 'like', TEST_BOOKING_PATTERN)
+          // Hourly hire has no destination, so it is not a route.
+          .neq('trip_type', 'hourly')
       )
-    : null
-
-  const { data: rejectedAssignments } = await adminClient
-    .from('booking_assignments')
-    .select('id')
-    .eq('status', 'rejected')
-
-  const pendingActions = (pendingAssignments?.length || 0) + (pendingPayments?.length || 0) + (rejectedAssignments?.length || 0)
-  const rejectedBookings = rejectedAssignments?.length || 0
-
-  // Get completed bookings today (booking completed and payment completed)
-  const completedCounts = await Promise.all(
-    KPI_TABLES.map(async (table) => {
-      const { count } = await adminClient
-        .from(table)
-        .select('id', { count: 'exact', head: true })
-        .gte('created_at', today.toISOString())
-        .eq('booking_status', 'completed')
-        .eq('payment_status', 'completed')
-        .not('booking_number', 'like', TEST_BOOKING_PATTERN)
-      return count ?? 0
-    })
-  )
-  const completedBookingsToday = completedCounts.reduce((sum, count) => sum + count, 0)
-
-  // Get default daily revenue trend
-  const revenueTrend = await getRevenueTrend('daily')
-
-  // Get recent bookings (regular + business)
-  const [{ data: recentBookingsData }, { data: recentBusinessBookingsData }] = await Promise.all([
+    ),
+    adminClient
+      .from('vendor_drivers')
+      .select('id')
+      .eq('is_available', true),
+    // Activity feed, last 48 hours
     adminClient
       .from('bookings')
       .select(`
         id,
         booking_number,
         trip_number,
-        booking_status,
-        total_price,
-        pickup_datetime,
         created_at,
         trip_type,
         duration_hours,
@@ -197,17 +258,15 @@ export async function getDashboardMetrics(): Promise<DashboardMetrics> {
         from_location:locations!from_location_id(name),
         to_location:locations!to_location_id(name)
       `)
+      .gte('created_at', twoDaysAgo.toISOString())
       .order('created_at', { ascending: false })
-      .limit(5),
+      .limit(10),
     adminClient
       .from('business_bookings')
       .select(`
         id,
         booking_number,
         trip_number,
-        booking_status,
-        total_price,
-        pickup_datetime,
         created_at,
         customer_name,
         trip_type,
@@ -215,10 +274,61 @@ export async function getDashboardMetrics(): Promise<DashboardMetrics> {
         from_location:locations!from_location_id(name),
         to_location:locations!to_location_id(name)
       `)
+      .gte('created_at', twoDaysAgo.toISOString())
       .order('created_at', { ascending: false })
-      .limit(5)
+      .limit(10),
+    adminClient
+      .from('vendor_applications')
+      .select(`
+        id,
+        business_name,
+        created_at,
+        user:profiles!user_id(full_name)
+      `)
+      .gte('created_at', twoDaysAgo.toISOString())
+      .order('created_at', { ascending: false })
+      .limit(5),
+    adminClient
+      .from('vehicles')
+      .select(`
+        id,
+        make,
+        model,
+        created_at,
+        vendor:vendor_applications!business_id(business_name)
+      `)
+      .gte('created_at', twoDaysAgo.toISOString())
+      .order('created_at', { ascending: false })
+      .limit(5),
+    adminClient
+      .from('profiles')
+      .select('id, full_name, created_at')
+      .gte('created_at', twoDaysAgo.toISOString())
+      .order('created_at', { ascending: false })
+      .limit(5),
   ])
 
+  const revenueChange = yesterdayRevenue > 0
+    ? ((todayRevenue - yesterdayRevenue) / yesterdayRevenue) * 100
+    : 0
+
+  const activeBookings = activeCounts.reduce((sum, count) => sum + count, 0)
+
+  // Get pending actions (unassigned bookings + pending payments + rejected bookings)
+  // A round trip or multi-city trip is one payment, so it counts once, not once per journey.
+  const pendingPayments = pendingPaymentRows
+    ? Array.from(
+        new Map(pendingPaymentRows.map((row) => [row.booking_group_id ?? row.id, row])).values()
+      )
+    : null
+
+  const pendingActions = (pendingAssignments?.length || 0) + (pendingPayments?.length || 0) + (rejectedAssignments?.length || 0)
+  const rejectedBookings = rejectedAssignments?.length || 0
+
+  // Get completed bookings today (booking completed and payment completed)
+  const completedBookingsToday = completedCounts.reduce((sum, count) => sum + count, 0)
+
+  // Get recent bookings (regular + business)
   const regularMapped = recentBookingsData?.map(b => ({
     id: b.id,
     bookingNumber: b.booking_number,
@@ -260,37 +370,7 @@ export async function getDashboardMetrics(): Promise<DashboardMetrics> {
     .slice(0, 5)
     .map(({ _createdAt, ...rest }) => rest)
 
-  // Quick stats
-  const { data: availableUsers } = await adminClient
-    .from('profiles')
-    .select('id')
-    .eq('status', 'active')
-
-  const { data: vendors } = await adminClient
-    .from('vendor_applications')
-    .select('id')
-    .eq('status', 'approved')
-
-  const { data: vehicles } = await adminClient
-    .from('vehicles')
-    .select('id')
-    .eq('is_available', true)
-
   // Get top route today
-  const routeResults = await Promise.all(
-    KPI_TABLES.map((table) =>
-      adminClient
-        .from(table)
-        .select(`
-          from_location:locations!from_location_id(name),
-          to_location:locations!to_location_id(name)
-        `)
-        .gte('created_at', today.toISOString())
-        .not('booking_number', 'like', TEST_BOOKING_PATTERN)
-        // Hourly hire has no destination, so it is not a route.
-        .neq('trip_type', 'hourly')
-    )
-  )
   const todayRoutes = routeResults.flatMap(({ data }) => data ?? [])
 
   const routeCounts = new Map<string, number>()
@@ -331,11 +411,6 @@ export async function getDashboardMetrics(): Promise<DashboardMetrics> {
     })
   }
 
-  const { data: lowDrivers } = await adminClient
-    .from('vendor_drivers')
-    .select('id')
-    .eq('is_available', true)
-
   if (lowDrivers && lowDrivers.length < 5) {
     alerts.push({
       type: 'info',
@@ -344,29 +419,9 @@ export async function getDashboardMetrics(): Promise<DashboardMetrics> {
   }
 
   // Get recent activities (last 48 hours)
-  const twoDaysAgo = subDays(new Date(), 2)
   const activities: DashboardMetrics['recentActivities'] = []
 
   // Recent bookings
-  const { data: recentBookingsActivity } = await adminClient
-    .from('bookings')
-    .select(`
-      id,
-      booking_number,
-      trip_number,
-      created_at,
-      trip_type,
-      duration_hours,
-      guest_email,
-      customer:profiles!customer_id(full_name),
-      booking_passengers(first_name, last_name, is_primary),
-      from_location:locations!from_location_id(name),
-      to_location:locations!to_location_id(name)
-    `)
-    .gte('created_at', twoDaysAgo.toISOString())
-    .order('created_at', { ascending: false })
-    .limit(10)
-
   recentBookingsActivity?.forEach(booking => {
     const customerName = customerPickupName(booking.customer?.full_name, booking.booking_passengers, booking.guest_email)
     const route = routeLabel(booking, booking.from_location?.name, booking.to_location?.name)
@@ -381,23 +436,6 @@ export async function getDashboardMetrics(): Promise<DashboardMetrics> {
   })
 
   // Recent business bookings
-  const { data: recentBusinessActivity } = await adminClient
-    .from('business_bookings')
-    .select(`
-      id,
-      booking_number,
-      trip_number,
-      created_at,
-      customer_name,
-      trip_type,
-      duration_hours,
-      from_location:locations!from_location_id(name),
-      to_location:locations!to_location_id(name)
-    `)
-    .gte('created_at', twoDaysAgo.toISOString())
-    .order('created_at', { ascending: false })
-    .limit(10)
-
   recentBusinessActivity?.forEach(booking => {
     const route = routeLabel(booking, booking.from_location?.name, booking.to_location?.name)
     activities.push({
@@ -411,18 +449,6 @@ export async function getDashboardMetrics(): Promise<DashboardMetrics> {
   })
 
   // Recent vendor applications
-  const { data: recentVendorApps } = await adminClient
-    .from('vendor_applications')
-    .select(`
-      id,
-      business_name,
-      created_at,
-      user:profiles!user_id(full_name)
-    `)
-    .gte('created_at', twoDaysAgo.toISOString())
-    .order('created_at', { ascending: false })
-    .limit(5)
-
   recentVendorApps?.forEach(app => {
     const userName = app.user?.full_name || 'Unknown User'
     activities.push({
@@ -436,19 +462,6 @@ export async function getDashboardMetrics(): Promise<DashboardMetrics> {
   })
 
   // Recent vehicle additions
-  const { data: recentVehicles } = await adminClient
-    .from('vehicles')
-    .select(`
-      id,
-      make,
-      model,
-      created_at,
-      vendor:vendor_applications!business_id(business_name)
-    `)
-    .gte('created_at', twoDaysAgo.toISOString())
-    .order('created_at', { ascending: false })
-    .limit(5)
-
   recentVehicles?.forEach(vehicle => {
     const vendorName = vehicle.vendor?.business_name || 'Unknown Vendor'
     activities.push({
@@ -462,13 +475,6 @@ export async function getDashboardMetrics(): Promise<DashboardMetrics> {
   })
 
   // Recent user registrations
-  const { data: recentUsers } = await adminClient
-    .from('profiles')
-    .select('id, full_name, created_at')
-    .gte('created_at', twoDaysAgo.toISOString())
-    .order('created_at', { ascending: false })
-    .limit(5)
-
   recentUsers?.forEach(user => {
     activities.push({
       id: `user-${user.id}`,
@@ -492,7 +498,6 @@ export async function getDashboardMetrics(): Promise<DashboardMetrics> {
     pendingActions,
     completedBookingsToday,
     rejectedBookings,
-    revenueTrend,
     recentBookings,
     availableUsers: availableUsers?.length || 0,
     activeVendors: vendors?.length || 0,
