@@ -2,18 +2,15 @@
 
 import dynamic from 'next/dynamic'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { formatCurrency } from '@/lib/utils'
+import { cn, formatCurrency } from '@/lib/utils'
 import { RevenueRangePicker } from '@/components/dashboard/revenue-range-picker'
 import { RevenueSourceSelect } from '@/components/dashboard/revenue-source-select'
-import type {
-  RevenueSource,
-  RevenueTrendMeta,
-  RevenueTrendPoint,
-} from '@/lib/dashboard/revenue-range'
+import { useRevenueView } from '@/components/dashboard/use-revenue-view'
+import type { RevenueView } from '@/lib/dashboard/revenue-params'
+import type { RevenueSource, RevenueTrendMeta } from '@/lib/dashboard/revenue-range'
 
 interface RevenueChartProps {
-  points: RevenueTrendPoint[]
-  meta: RevenueTrendMeta
+  view: RevenueView
 }
 
 const BUCKET_NOUN: Record<string, string> = {
@@ -39,7 +36,9 @@ const RevenueAreaChart = dynamic(
   { ssr: false, loading: () => <div className="h-[250px] w-full animate-pulse rounded-lg bg-muted/30" /> }
 )
 
-export function RevenueChart({ points, meta }: RevenueChartProps) {
+export function RevenueChart({ view }: RevenueChartProps) {
+  const { shown, isPending, choose } = useRevenueView(view)
+  const { points, meta } = shown
   const { range } = meta
   const totalRevenue = points.reduce((sum, point) => sum + point.revenue, 0)
   const hasAnyRevenue = totalRevenue > 0
@@ -68,12 +67,21 @@ export function RevenueChart({ points, meta }: RevenueChartProps) {
           </CardDescription>
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-          <RevenueSourceSelect source={meta.source} />
-          <RevenueRangePicker range={range} />
+          <RevenueSourceSelect
+            source={meta.source}
+            disabled={isPending}
+            onChange={(source) => choose({ source })}
+          />
+          <RevenueRangePicker
+            range={range}
+            disabled={isPending}
+            onPresetChange={(preset) => choose({ preset })}
+            onCustomRange={(from, to) => choose({ from, to })}
+          />
         </div>
       </CardHeader>
 
-      <CardContent className="pt-4">
+      <CardContent className={cn('pt-4 transition-opacity', isPending && 'opacity-50')} aria-busy={isPending}>
         <RevenueAreaChart points={points} />
 
         <ChartNotice meta={meta} hasAnyRevenue={hasAnyRevenue} />

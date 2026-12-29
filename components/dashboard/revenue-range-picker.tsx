@@ -1,7 +1,6 @@
 'use client'
 
-import { useState, useTransition } from 'react'
-import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import { useState } from 'react'
 import { format } from 'date-fns'
 import { DateRange } from 'react-day-picker'
 import { Button } from '@/components/ui/button'
@@ -9,17 +8,15 @@ import { Calendar } from '@/components/ui/calendar'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 import { bookingToday } from '@/lib/utils/timezone'
+import { REVENUE_TABS } from '@/lib/dashboard/revenue-params'
 import type { RevenueRange } from '@/lib/dashboard/revenue-range'
 
 interface RevenueRangePickerProps {
   range: RevenueRange
+  disabled: boolean
+  onPresetChange: (preset: string) => void
+  onCustomRange: (from: string, to: string) => void
 }
-
-const PERIOD_PILLS = [
-  { preset: 'last7d', label: 'Daily' },
-  { preset: 'last8w', label: 'Weekly' },
-  { preset: 'last12m', label: 'Monthly' },
-]
 
 /** The calendar speaks in local Date objects; the URL speaks in Dubai days. */
 function parseDay(day: string | undefined): Date | undefined {
@@ -38,16 +35,17 @@ function summariseRange(range: RevenueRange): string {
   return `${format(from, pattern)} - ${format(to, pattern)}`
 }
 
-export function RevenueRangePicker({ range }: RevenueRangePickerProps) {
-  const router = useRouter()
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
-  const [isPending, startTransition] = useTransition()
+export function RevenueRangePicker({
+  range,
+  disabled,
+  onPresetChange,
+  onCustomRange,
+}: RevenueRangePickerProps) {
   const [calendarOpen, setCalendarOpen] = useState(false)
   // Starts empty and is cleared on every open: pre-filling it with the active
   // preset meant opening Custom from Monthly arrived with a 12-month range
   // already selected. Resetting on open also avoids a stale draft, since
-  // router.replace re-renders this component without remounting it.
+  // applying a range re-renders this component without remounting it.
   const [draftRange, setDraftRange] = useState<DateRange | undefined>(undefined)
 
   // Last selectable day in Dubai terms. Booked revenue never exists after
@@ -57,30 +55,16 @@ export function RevenueRangePicker({ range }: RevenueRangePickerProps) {
   // Any preset without a pill (a stale `?preset=ytd` or `year:2026` URL) is
   // still a concrete range, so surface it on the Custom pill rather than
   // leaving the whole group unhighlighted.
-  const isCustom = !PERIOD_PILLS.some((pill) => pill.preset === range.preset)
+  const isCustom = !REVENUE_TABS.some((pill) => pill.preset === range.preset)
 
   const handleCalendarOpenChange = (open: boolean) => {
     if (open) setDraftRange(undefined)
     setCalendarOpen(open)
   }
 
-  const pushParams = (mutate: (params: URLSearchParams) => void) => {
-    const params = new URLSearchParams(searchParams.toString())
-    mutate(params)
-    startTransition(() => {
-      // replace, not push. Switching range shouldn't fill the back button.
-      router.replace(`${pathname}?${params.toString()}`, { scroll: false })
-    })
-  }
-
   const handlePresetClick = (preset: string) => {
     if (preset === range.preset) return
-    pushParams((params) => {
-      params.set('preset', preset)
-      // A preset defines its own window; stale from/to would override it.
-      params.delete('from')
-      params.delete('to')
-    })
+    onPresetChange(preset)
   }
 
   const handleApplyCustomRange = () => {
@@ -91,17 +75,13 @@ export function RevenueRangePicker({ range }: RevenueRangePickerProps) {
     // A single click leaves `to` empty; that means one day, not open-ended.
     const to = format(draftRange.to ?? draftRange.from, 'yyyy-MM-dd')
 
-    pushParams((params) => {
-      params.set('from', from)
-      params.set('to', to)
-      params.delete('preset')
-    })
+    onCustomRange(from, to)
     setCalendarOpen(false)
   }
 
   return (
     <div className="admin-period-selector">
-      {PERIOD_PILLS.map((pill) => (
+      {REVENUE_TABS.map((pill) => (
         <button
           key={pill.preset}
           type="button"
@@ -112,7 +92,7 @@ export function RevenueRangePicker({ range }: RevenueRangePickerProps) {
               : 'admin-period-btn-inactive'
           )}
           onClick={() => handlePresetClick(pill.preset)}
-          disabled={isPending}
+          disabled={disabled}
         >
           {pill.label}
         </button>
@@ -126,7 +106,7 @@ export function RevenueRangePicker({ range }: RevenueRangePickerProps) {
               'admin-period-btn',
               isCustom ? 'admin-period-btn-active' : 'admin-period-btn-inactive'
             )}
-            disabled={isPending}
+            disabled={disabled}
           >
             {isCustom ? summariseRange(range) : 'Custom'}
           </button>

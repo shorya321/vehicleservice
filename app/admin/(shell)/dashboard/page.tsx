@@ -21,11 +21,12 @@ import {
 } from "lucide-react"
 import Link from "next/link"
 import { cn, formatCurrency } from "@/lib/utils"
-import { getDashboardMetrics, getRevenueTrendWithMeta } from './actions'
+import { getDashboardMetrics } from './actions'
+import { getRevenueView } from './revenue-view'
 import { RevenueChart } from '@/components/dashboard/revenue-chart'
 import { NeedsAttentionCard } from '@/components/dashboard/needs-attention-card'
 import { QuickActionsCard } from '@/components/dashboard/quick-actions-card'
-import { RefreshButton } from '@/components/dashboard/refresh-button'
+import { DashboardRefreshProvider, RefreshButton } from '@/components/dashboard/refresh-button'
 import { getAttentionCounts } from '@/lib/dashboard/attention-queries'
 import { getUpcomingPickups } from '@/lib/dashboard/upcoming-pickups-queries'
 import { UpcomingPickupsCard } from '@/components/dashboard/upcoming-pickups-card'
@@ -70,9 +71,9 @@ export default async function AdminDashboard({ searchParams }: AdminDashboardPro
   // Fetch dashboard metrics, plus the revenue trend for the requested range.
   // No query string keeps the previous default view.
   const rangeParams = (await searchParams) ?? {}
-  const [metrics, revenueTrend, attention, pickups, overview] = await Promise.all([
+  const [metrics, revenueView, attention, pickups, overview] = await Promise.all([
     getDashboardMetrics(),
-    getRevenueTrendWithMeta(rangeParams),
+    getRevenueView(rangeParams),
     getAttentionCounts(),
     getUpcomingPickups(),
     getBookingsOverview(),
@@ -80,6 +81,7 @@ export default async function AdminDashboard({ searchParams }: AdminDashboardPro
   const attentionItems = buildAttentionItems(attention.counts)
 
   return (
+    <DashboardRefreshProvider>
       <AnimatedPage>
         {/* Header */}
         <div className="flex justify-between items-center">
@@ -217,7 +219,7 @@ export default async function AdminDashboard({ searchParams }: AdminDashboardPro
           <div className="lg:col-span-8 space-y-5">
             {/* Revenue Chart */}
             <AnimatedCard delay={0.6}>
-              <RevenueChart points={revenueTrend.points} meta={revenueTrend.meta} />
+              <RevenueChart view={revenueView} />
             </AnimatedCard>
 
             <AnimatedCard delay={0.65}>
@@ -437,5 +439,6 @@ export default async function AdminDashboard({ searchParams }: AdminDashboardPro
           </div>
         </div>
       </AnimatedPage>
+    </DashboardRefreshProvider>
   )
 }

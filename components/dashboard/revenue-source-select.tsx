@@ -1,7 +1,5 @@
 'use client'
 
-import { useTransition } from 'react'
-import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import {
   Select,
   SelectContent,
@@ -9,10 +7,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { DEFAULT_REVENUE_SOURCE, type RevenueSource } from '@/lib/dashboard/revenue-range'
+import type { RevenueSource } from '@/lib/dashboard/revenue-range'
 
 interface RevenueSourceSelectProps {
   source: RevenueSource
+  disabled: boolean
+  onChange: (source: RevenueSource) => void
 }
 
 const SOURCE_OPTIONS: Array<{ value: RevenueSource; label: string }> = [
@@ -21,33 +21,13 @@ const SOURCE_OPTIONS: Array<{ value: RevenueSource; label: string }> = [
   { value: 'business', label: 'Business' },
 ]
 
-export function RevenueSourceSelect({ source }: RevenueSourceSelectProps) {
-  const router = useRouter()
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
-  const [isPending, startTransition] = useTransition()
-
+export function RevenueSourceSelect({ source, disabled, onChange }: RevenueSourceSelectProps) {
   const handleChange = (value: string) => {
-    if (value === source) return
-
-    const params = new URLSearchParams(searchParams.toString())
-    // The default carries no param, so an untouched dashboard keeps the same
-    // URL it had before this selector existed.
-    if (value === DEFAULT_REVENUE_SOURCE) {
-      params.delete('source')
-    } else {
-      params.set('source', value)
-    }
-
-    startTransition(() => {
-      // replace, not push, and the range params are preserved: switching source
-      // shouldn't reset the period or fill the back button.
-      router.replace(`${pathname}?${params.toString()}`, { scroll: false })
-    })
+    if (value !== source) onChange(value as RevenueSource)
   }
 
   return (
-    <Select value={source} onValueChange={handleChange} disabled={isPending}>
+    <Select value={source} onValueChange={handleChange} disabled={disabled}>
       <SelectTrigger className="h-8 w-[140px] text-xs" aria-label="Revenue source">
         <SelectValue />
       </SelectTrigger>
