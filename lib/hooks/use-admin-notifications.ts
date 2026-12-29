@@ -4,9 +4,8 @@ import { useEffect, useState, useCallback, useRef } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { subscribeWithAuth } from '@/lib/supabase/subscribe-with-auth';
 import { Notification, NotificationCategory } from '@/lib/notifications/types';
+import type { getRecentNotificationsAction, getUnreadCountAction } from '@/app/admin/(shell)/notifications/actions';
 import {
-  getRecentNotificationsAction,
-  getUnreadCountAction,
   markNotificationAsReadAction,
   markAllAsReadAction,
   deleteNotificationAction,
@@ -29,6 +28,21 @@ interface UseAdminNotificationsReturn {
   refetch: () => Promise<void>;
 }
 
+interface BellReply {
+  recent: Awaited<ReturnType<typeof getRecentNotificationsAction>>;
+  unread: Awaited<ReturnType<typeof getUnreadCountAction>>;
+}
+
+/** How often a load may start over because the bell changed while it was on its way. */
+const MAX_LOAD_ATTEMPTS = 3;
+
+/** Through the API route, because server actions would hold up navigation and Refresh. */
+async function loadBell(limit: number): Promise<BellReply> {
+  const response = await fetch(`/api/admin/notifications/recent?limit=${limit}`, { cache: 'no-store' });
+  if (!response.ok) throw new Error(`Notifications request failed: ${response.status}`);
+  return response.json();
+}
+
 export function useAdminNotifications(limit: number = 5): UseAdminNotificationsReturn {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -38,6 +52,11 @@ export function useAdminNotifications(limit: number = 5): UseAdminNotificationsR
   const [syncSource] = useState(createNotificationSyncSource);
 
   const hasLoaded = useRef(false);
+  // Loads overlap, so a slow reply can land after something newer. `changes` counts what
+  // happened to the bell meanwhile, and `applied` is the latest request already shown.
+  const changes = useRef(0);
+  const requests = useRef(0);
+  const applied = useRef(0);
 
   // Fetch initial notifications and unread count
   const fetchNotifications = useCallback(async () => {
@@ -46,10 +65,22 @@ export function useAdminNotifications(limit: number = 5): UseAdminNotificationsR
       if (!hasLoaded.current) {
         setLoading(true);
       }
-      const [notificationsResult, countResult] = await Promise.all([
-        getRecentNotificationsAction(limit),
-        getUnreadCountAction(),
-      ]);
+      let reply: BellReply;
+      let request: number;
+      let changesAtStart: number;
+      let attempts = 0;
+      do {
+        changesAtStart = changes.current;
+        request = ++requests.current;
+        attempts += 1;
+        reply = await loadBell(limit);
+      } while (changesAtStart !== changes.current && attempts < MAX_LOAD_ATTEMPTS);
+
+      // Out of attempts and still overtaken: what the bell shows is newer than this reply.
+      const overtaken = changesAtStart !== changes.current;
+      if (request < applied.current || (overtaken && applied.current > 0)) return;
+      applied.current = request;
+      const { recent: notificationsResult, unread: countResult } = reply;
 
       if (notificationsResult.data) {
         setNotifications(notificationsResult.data.notifications);
@@ -72,6 +103,7 @@ export function useAdminNotifications(limit: number = 5): UseAdminNotificationsR
   const markAsRead = useCallback(async (notificationId: string) => {
     const result = await markNotificationAsReadAction(notificationId);
     if (result.success) {
+      changes.current += 1;
       setNotifications((prev) =>
         prev.map((n) => (n.id === notificationId ? { ...n, is_read: true } : n))
       );
@@ -84,6 +116,7 @@ export function useAdminNotifications(limit: number = 5): UseAdminNotificationsR
   const markAllAsRead = useCallback(async (category?: NotificationCategory) => {
     const result = await markAllAsReadAction(category);
     if (result.success) {
+      changes.current += 1;
       setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
       setUnreadCount(0);
       toast.success('All notifications marked as read');
@@ -113,6 +146,7 @@ export function useAdminNotifications(limit: number = 5): UseAdminNotificationsR
       }
 
       const result = await deleteNotificationAction(notificationId);
+      changes.current += 1;
 
       if (result.error) {
         toast.error('Failed to delete notification');
@@ -138,6 +172,7 @@ export function useAdminNotifications(limit: number = 5): UseAdminNotificationsR
         setUserId(session.user.id);
         fetchNotifications();
       } else {
+        changes.current += 1;
         setUserId(null);
         setNotifications([]);
         setUnreadCount(0);
@@ -175,6 +210,7 @@ export function useAdminNotifications(limit: number = 5): UseAdminNotificationsR
           },
           (payload) => {
             const newNotification = payload.new as Notification;
+            changes.current += 1;
 
             // Add to notifications list
             setNotifications((prev) => [newNotification, ...prev.slice(0, limit - 1)]);
@@ -217,6 +253,7 @@ export function useAdminNotifications(limit: number = 5): UseAdminNotificationsR
     return subscribeNotificationChanges(
       'admin',
       ({ change }) => {
+        changes.current += 1;
         const next = applyNotificationChange(bellStateRef.current, change);
         setNotifications(next.notifications);
         setUnreadCount(next.unreadCount);
