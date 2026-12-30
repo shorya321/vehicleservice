@@ -9,6 +9,8 @@ import { phoneSchema } from '@/lib/validation/phone'
 import { bookingWallClockToUtc } from '@/lib/utils/timezone'
 import { validatePickupStart } from '@/lib/trips/validation'
 import { customerLeadMinutes, leadSettingsOf } from '@/lib/trips/lead-time'
+import { quoteLegFare } from '@/lib/trips/pricing-server'
+import { resolveLocationsById } from '@/lib/trips/locations-server'
 import { getSiteSettings } from '@/lib/site-settings/server'
 import type { TablesInsert } from '@/lib/supabase/types'
 import { grantGuestAccess } from '@/lib/security/guest-access'
@@ -197,37 +199,15 @@ export async function getVehicleType(
     return null
   }
 
-  let price = 50 // Default base price
-  
-  // If location IDs provided, get zone-based pricing
+  // With no locations this only describes the vehicle (hourly and multi-city price themselves),
+  // so the number is a placeholder. With locations it is the fare charged: no fare, no vehicle.
+  let price = 50
   if (fromLocationId && toLocationId) {
-    // Get zones for both locations
-    const { data: locations } = await supabase
-      .from('locations')
-      .select('id, zone_id')
-      .in('id', [fromLocationId, toLocationId])
-    
-    if (locations && locations.length === 2) {
-      const fromZoneId = locations.find(l => l.id === fromLocationId)?.zone_id
-      const toZoneId = locations.find(l => l.id === toLocationId)?.zone_id
-      
-      if (fromZoneId && toZoneId) {
-        // Get zone pricing
-        const { data: zonePricing } = await supabase
-          .from('zone_pricing')
-          .select('base_price')
-          .eq('from_zone_id', fromZoneId)
-          .eq('to_zone_id', toZoneId)
-          .eq('is_active', true)
-          .single()
-        
-        if (zonePricing) {
-          // Calculate price with vehicle type multiplier
-          const multiplier = vehicleType.price_multiplier || 1.0
-          price = zonePricing.base_price * multiplier
-        }
-      }
-    }
+    const fare = fromLocationId === toLocationId
+      ? null
+      : await quoteLegFare(supabase, fromLocationId, toLocationId, vehicleType.price_multiplier)
+    if (fare === null) return null
+    price = fare
   }
 
   return {
@@ -259,8 +239,9 @@ const selectedAddonSchema = z.object({
 // Booking creation schema
 const bookingSchema = z.object({
   vehicleTypeId: z.string().uuid(),
-  fromLocationId: z.string().uuid().optional(),
-  toLocationId: z.string().uuid().optional(),
+  fromLocationId: z.string().uuid(),
+  toLocationId: z.string().uuid(),
+  /** Sent by the form but never stored: the saved addresses are the priced locations' names. */
   pickupAddress: z.string().min(1),
   dropoffAddress: z.string().min(1),
   pickupDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid pickup date'),
@@ -351,6 +332,17 @@ export async function createBooking(formData: BookingFormData) {
   
   // --- Server-side price verification ---
 
+  // The locations set the fare, so they also supply the saved addresses and zones.
+  const locations = await resolveLocationsById(adminClient, [
+    validatedData.fromLocationId,
+    validatedData.toLocationId,
+  ])
+  const origin = locations.get(validatedData.fromLocationId)
+  const destination = locations.get(validatedData.toLocationId)
+  if (!origin || !destination) throw new Error('A location is no longer available')
+  if (!origin.allowPickup) throw new Error(`Pickups are not available at ${origin.name}`)
+  if (!destination.allowDropoff) throw new Error(`Drop-offs are not available at ${destination.name}`)
+
   // 3a. Recalculate base price from zone pricing (never trust client)
   const vehicleType = await getVehicleType(
     validatedData.vehicleTypeId,
@@ -358,7 +350,7 @@ export async function createBooking(formData: BookingFormData) {
     validatedData.toLocationId
   )
   if (!vehicleType) {
-    throw new Error('Vehicle type not found or inactive')
+    throw new Error('Vehicle type not found, inactive, or not priced for this route')
   }
 
   // The search filters by capacity and the checkout page clamps, but both are client-reachable.
@@ -441,22 +433,6 @@ export async function createBooking(formData: BookingFormData) {
   const amenitiesPrice = verifiedAddonsPrice
   const totalPrice = basePrice + amenitiesPrice
   
-  // Get zone IDs if location IDs are provided
-  let fromZoneId = null
-  let toZoneId = null
-  
-  if (validatedData.fromLocationId && validatedData.toLocationId) {
-    const { data: locations } = await adminClient
-      .from('locations')
-      .select('id, zone_id')
-      .in('id', [validatedData.fromLocationId, validatedData.toLocationId])
-    
-    if (locations) {
-      fromZoneId = locations.find(l => l.id === validatedData.fromLocationId)?.zone_id
-      toZoneId = locations.find(l => l.id === validatedData.toLocationId)?.zone_id
-    }
-  }
-  
   // Start a transaction
   const { data: booking, error: bookingError } = await adminClient
     .from('bookings')
@@ -464,12 +440,12 @@ export async function createBooking(formData: BookingFormData) {
       booking_number: bookingNumber,
       ...owner,
       vehicle_type_id: validatedData.vehicleTypeId,
-      from_location_id: validatedData.fromLocationId || null,
-      to_location_id: validatedData.toLocationId || null,
-      from_zone_id: fromZoneId,
-      to_zone_id: toZoneId,
-      pickup_address: validatedData.pickupAddress,
-      dropoff_address: validatedData.dropoffAddress,
+      from_location_id: origin.id,
+      to_location_id: destination.id,
+      from_zone_id: origin.zoneId,
+      to_zone_id: destination.zoneId,
+      pickup_address: origin.name,
+      dropoff_address: destination.name,
       pickup_datetime: pickupDateTime.toISOString(),
       passenger_count: validatedData.passengerCount,
       // Bookings that predate the breakdown are all-adults; same shape as the migration's backfill.
@@ -497,8 +473,8 @@ export async function createBooking(formData: BookingFormData) {
       vehicle_type_id: validatedData.vehicleTypeId,
       from_location_id: validatedData.fromLocationId,
       to_location_id: validatedData.toLocationId,
-      pickup_address: validatedData.pickupAddress,
-      dropoff_address: validatedData.dropoffAddress,
+      pickup_address: origin.name,
+      dropoff_address: destination.name,
       pickup_datetime: pickupDateTime.toISOString(),
       passenger_count: validatedData.passengerCount,
       adults: validatedData.adults ?? validatedData.passengerCount,
